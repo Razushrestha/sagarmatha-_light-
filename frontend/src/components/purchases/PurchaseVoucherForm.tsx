@@ -290,6 +290,8 @@ export default function PurchaseVoucherForm({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!supplierId || !warehouseId || !items.length) return;
+    const billedItems = items.filter((item) => safeNum(item.quantity) > 0);
+    if (!billedItems.length) return;
 
     onSubmit({
       supplier: supplierId,
@@ -301,14 +303,14 @@ export default function PurchaseVoucherForm({
         ? narration
         : [supplierInvoiceNo ? `Supplier Inv: ${supplierInvoiceNo}` : "", narration].filter(Boolean).join("\n"),
       terms: termsConditions,
-      items: items.map((item) => {
+      items: billedItems.map((item) => {
         const lineSub = lineTotal(item);
         const lineShare = includeDiscount && subtotal > 0 ? (lineSub / subtotal) * invoiceDiscount : 0;
         const lineTaxable = lineSub - lineShare;
         return {
           product: item.productId,
           productName: item.productName,
-          quantity: safeNum(item.quantity) || 1,
+          quantity: safeNum(item.quantity),
           unitPrice: safeNum(item.unitPrice),
           discount: safeNum(item.discount),
           subtotal: lineSub,
@@ -517,8 +519,8 @@ export default function PurchaseVoucherForm({
                       <td className="px-2 py-2">
                         <input
                           type="number"
-                          min={1}
-                          step={1}
+                          min={0.001}
+                          step="any"
                           value={item.quantity || ""}
                           onChange={(e) => updateItem(idx, "quantity", e.target.value)}
                           className={cn(cellInput, "text-center")}

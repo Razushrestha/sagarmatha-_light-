@@ -249,7 +249,7 @@ export default function PurchaseReturnsPage() {
                     <td className="px-2 py-1">{item.productName}</td>
                     <td className="px-2 py-1 text-center text-brand-500">{item.maxQty}</td>
                     <td className="px-2 py-1 text-center">
-                      <input type="number" min={0} max={item.maxQty} value={item.quantity}
+                      <input type="number" min={0} max={item.maxQty} step="any" value={item.quantity}
                         onChange={(e) => updateReturnQty(idx, Number(e.target.value))} className="w-20 input-field py-1" />
                     </td>
                     <td className="px-2 py-1 text-right">{formatCurrency(item.unitPrice)}</td>

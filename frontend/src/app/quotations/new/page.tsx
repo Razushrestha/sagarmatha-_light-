@@ -115,7 +115,7 @@ export default function NewQuotationPage() {
                       <tr key={idx} className="border-t border-brand-50">
                         <td className="px-3 py-2">{item.productName}</td>
                         <td className="px-3 py-2">
-                          <input type="number" value={item.quantity} min={1}
+                          <input type="number" value={item.quantity} min={0.001} step="any"
                             onChange={(e) => setItems(items.map((it, i) => i === idx ? { ...it, quantity: Number(e.target.value) } : it))}
                             className="w-full input-field py-1" />
                         </td>

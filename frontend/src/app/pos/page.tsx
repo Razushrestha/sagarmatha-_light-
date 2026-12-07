@@ -542,7 +542,7 @@ export default function POSPage() {
     if (Number.isNaN(qty)) return;
     setCart((prev) => prev.map((item) => {
       if (item.product._id !== productId) return item;
-      const newQty = Math.max(0, Math.floor(qty));
+      const newQty = Math.max(0, qty);
       if (newQty > item.product.currentStock) {
         toast.error("Not enough stock!");
         return { ...item, quantity: item.product.currentStock };
@@ -1148,7 +1148,8 @@ export default function POSPage() {
                             </button>
                             <input
                               type="number"
-                              min={1}
+                              min={0.001}
+                              step="any"
                               max={p.currentStock}
                               value={inCart}
                               onChange={(e) => setQuantity(p._id, Number(e.target.value))}
@@ -1292,7 +1293,8 @@ export default function POSPage() {
                       </button>
                       <input
                         type="number"
-                        min={1}
+                        min={0.001}
+                        step="any"
                         max={hasRecipe(item.product) ? undefined : item.product.currentStock}
                         value={item.quantity}
                         onChange={(e) => {
