@@ -61,6 +61,7 @@ export default function EditProductPage() {
         commissionPercent: String(p.commissionPercent ?? 5),
         paintRole: p.attrs?.tinted ? "tinted" : (p.attrs?.role || "stock"),
         packLitres: p.attrs?.packLitres ? String(p.attrs.packLitres) : "",
+        kitchenStation: p.attrs?.station === "kitchen" || p.attrs?.station === "drinks" ? p.attrs.station : "",
       });
       setExistingAttrs(p.attrs || {});
       setImages(p.images || []);

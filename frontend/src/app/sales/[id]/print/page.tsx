@@ -28,8 +28,12 @@ interface Sale {
   customerAddress?: string;
   customerPan?: string;
   customer?: { name: string; phone: string; address?: string; pan?: string; vatNumber?: string };
-  items: Array<{ productName: string; sku?: string; quantity: number; unit?: string; unitPrice: number; subtotal: number; tinted?: boolean; shadeCode?: string; modifiers?: Array<{ group: string; option: string }>; complimentary?: boolean; product?: { unit?: { name?: string; shortName?: string } | string } }>;
+  items: Array<{ productName: string; sku?: string; quantity: number; unit?: string; unitPrice: number; subtotal: number; tinted?: boolean; shadeCode?: string; modifiers?: Array<{ group: string; option: string }>; complimentary?: boolean; categoryName?: string; recipeDeducted?: Array<{ role?: string; productName?: string; qty?: number }>; product?: { unit?: { name?: string; shortName?: string } | string } }>;
   serviceType?: string;
+  tokenNumber?: string;
+  deliveryPlatform?: string;
+  deliveryFee?: number;
+  table?: { name?: string } | string;
   serviceChargePercent?: number;
   serviceChargeAmount?: number;
   subtotal: number;
@@ -213,11 +217,15 @@ export default function InvoicePrintPage() {
             onClick={() => openKitchenTicket({
               invoiceNumber: sale.invoiceNumber,
               serviceType: sale.serviceType,
+              tokenNumber: sale.tokenNumber,
+              tableName: typeof sale.table === "object" ? sale.table?.name : "",
               items: sale.items.map((item) => ({
                 productName: item.productName,
                 quantity: item.quantity,
                 modifiers: item.modifiers,
                 complimentary: item.complimentary,
+                categoryName: item.categoryName,
+                recipeDeducted: item.recipeDeducted,
               })),
             })}
             className="btn-secondary flex items-center gap-2"
@@ -345,8 +353,12 @@ export default function InvoicePrintPage() {
                 </p>
                 <p className="text-lg font-bold">{sale.invoiceNumber}</p>
                 {sale.serviceType && (
-                  <p className="text-xs mt-1">{sale.serviceType === "takeaway" ? "Takeaway" : "Dine-in"}</p>
+                  <p className="text-xs mt-1">
+                    {sale.serviceType === "takeaway" ? "Takeaway" : sale.serviceType === "delivery" ? "Delivery" : "Dine-in"}
+                    {sale.deliveryPlatform ? ` · ${sale.deliveryPlatform}` : ""}
+                  </p>
                 )}
+                {sale.tokenNumber && <p className="text-sm font-semibold mt-1">Token {sale.tokenNumber}</p>}
                 {sale.fiscalYear && <p className="text-xs mt-1">FY {sale.fiscalYear}</p>}
                 {sale.irdStatus && sale.irdStatus !== "skipped" && (
                   <p className="text-xs mt-1">IRD {sale.irdStatus}</p>
@@ -440,6 +452,12 @@ export default function InvoicePrintPage() {
               <div className="flex justify-between">
                 <span>Service charge ({sale.serviceChargePercent || 0}%)</span>
                 <span>{formatCurrency(sale.serviceChargeAmount || 0)}</span>
+              </div>
+            )}
+            {(sale.deliveryFee || 0) > 0 && (
+              <div className="flex justify-between">
+                <span>Delivery fee</span>
+                <span>{formatCurrency(sale.deliveryFee || 0)}</span>
               </div>
             )}
             {showVatOnBill && (

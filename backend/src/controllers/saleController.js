@@ -14,7 +14,8 @@ const { hasModule } = require('../config/industry');
 const Product = require('../models/Product');
 const { isTintedSaleItem } = require('../config/paintPacks');
 const { stampRecipeItems } = require('../services/recipeService');
-const { cafeBillTotals } = require('../utils/cafeBill');
+const { cafeBillTotals, normalizeServiceType, floorChargeOff } = require('../utils/cafeBill');
+const { allocateTakeawayToken, assignTakeawayToken } = require('../utils/momoOps');
 const Shift = require('../models/Shift');
 const { parseFolioId } = require('../utils/folio');
 const DiningTable = require('../models/DiningTable');
@@ -77,7 +78,7 @@ async function applyCafeTotals(req, body) {
   const scPercent = Number(settings?.serviceChargePercent);
   const vatOn = vatIsEnabled(settings);
   const vatRate = vatOn ? Number(settings?.vatRate) : 0;
-  const serviceType = body.serviceType === 'takeaway' ? 'takeaway' : 'dine_in';
+  const serviceType = normalizeServiceType(body.serviceType);
   body.serviceType = serviceType;
   const bill = cafeBillTotals({
     food: Number(body.subtotal) || 0,
@@ -85,9 +86,14 @@ async function applyCafeTotals(req, body) {
     vatRate: Number.isFinite(vatRate) ? vatRate : 13,
     includeVat: vatOn && body.isVatBill !== false,
     serviceType,
+    deliveryFee: body.deliveryFee,
   });
-  body.serviceChargePercent = serviceType === 'takeaway' ? 0 : (Number.isFinite(scPercent) ? scPercent : 10);
+  body.serviceChargePercent = floorChargeOff(serviceType) ? 0 : (Number.isFinite(scPercent) ? scPercent : 10);
   body.serviceChargeAmount = bill.serviceCharge;
+  body.deliveryFee = bill.deliveryFee;
+  if (serviceType !== 'delivery') {
+    body.deliveryPlatform = undefined;
+  }
   body.vatAmount = bill.vatAmount;
   body.total = bill.total;
 }
@@ -158,6 +164,18 @@ async function saleReturnCount(saleIdValue) {
 
 const generateNumber = (prefix) => nextInvoiceNumber(prefix);
 
+exports.nextToken = async (req, res) => {
+  try {
+    if (!hasModule(req.tenant, 'recipes')) {
+      return res.json({ success: true, data: { tokenNumber: null } });
+    }
+    const tokenNumber = await allocateTakeawayToken(Sale);
+    res.json({ success: true, data: { tokenNumber } });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 exports.getSales = async (req, res) => {
   try {
     const { type, status, startDate, endDate, search, includeHeld } = req.query;
@@ -177,6 +195,7 @@ exports.getSales = async (req, res) => {
         { invoiceNumber: { $regex: search, $options: 'i' } },
         { customerName: { $regex: search, $options: 'i' } },
         { customerPhone: { $regex: search, $options: 'i' } },
+        { tokenNumber: { $regex: search, $options: 'i' } },
       ];
     }
     if (startDate || endDate) {
@@ -191,8 +210,9 @@ exports.getSales = async (req, res) => {
 
     const [sales, total] = await Promise.all([
       Sale.find(query)
-        .select("invoiceNumber type customer customerName customerPhone total amountPaid amountDue status createdAt createdBy validityDate returnedTotal returnedCommission refundedAmount electrician")
+        .select("invoiceNumber type customer customerName customerPhone total amountPaid amountDue status createdAt createdBy validityDate returnedTotal returnedCommission refundedAmount electrician serviceType tokenNumber table deliveryPlatform")
         .populate('customer', 'name phone')
+        .populate('table', 'name')
         .populate('createdBy', 'name')
         .sort({ createdAt: -1 })
         .skip(skip)
@@ -211,6 +231,7 @@ exports.getSale = async (req, res) => {
   try {
     const sale = await Sale.findOne(scoped(req, { _id: req.params.id }))
       .populate('customer')
+      .populate('table', 'name')
       .populate({ path: 'items.product', populate: { path: 'unit', select: 'name shortName' } })
       .populate('createdBy', 'name')
       .lean();
@@ -284,6 +305,10 @@ exports.createSale = async (req, res) => {
     }
 
     await requireOpenShift(req, req.body, { held: isHeld || type === 'quotation' });
+    req.body.isHeld = isHeld;
+    if (hasModule(req.tenant, 'recipes')) {
+      await assignTakeawayToken(Sale, req.body);
+    }
 
     const payload = {
       ...req.body,
@@ -546,6 +571,9 @@ exports.completeHeldSale = async (req, res) => {
       await applyCafeTotals(req, req.body);
     }
     await requireOpenShift(req, req.body, { held: false });
+    if (hasModule(req.tenant, 'recipes')) {
+      await assignTakeawayToken(Sale, req.body);
+    }
     Object.assign(sale, req.body, {
       isHeld: false,
       heldAt: undefined,

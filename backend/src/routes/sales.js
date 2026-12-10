@@ -8,6 +8,7 @@ router.use(protect, requireShopTenant);
 
 // Static paths first. Never place these after /:id
 router.get('/dashboard', authorize('reports:view', 'pos:access', 'invoice:read'), saleController.getDashboardStats);
+router.get('/next-token', authorize('pos:access', 'invoice:create'), saleController.nextToken);
 router.get('/held', authorize('pos:access', 'invoice:read'), saleController.getHeldSales);
 router.get('/returns', authorize('invoice:read', 'pos:access'), saleController.getReturns);
 router.get('/returns/:returnId', authorize('invoice:read', 'pos:access'), saleController.getReturn);

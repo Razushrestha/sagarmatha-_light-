@@ -82,6 +82,7 @@ export const saleAPI = {
   update: (id: string, data: object) => api.put(`/sales/${id}`, data),
   remove: (id: string) => api.delete(`/sales/${id}`),
   getDashboard: (params?: Record<string, string>) => api.get("/sales/dashboard", { params }),
+  nextToken: () => api.get("/sales/next-token"),
   getHeld: () => api.get("/sales/held"),
   completeHeld: (id: string, data: object) => api.put(`/sales/${id}/complete`, data),
   split: (id: string, data: object) => api.post(`/sales/${id}/split`, data),
@@ -235,6 +236,11 @@ export const miscAPI = {
   updateSettings: (data: object) => api.put("/settings", data),
   getNotifications: () => api.get("/notifications"),
   search: (q: string) => api.get("/search", { params: { q } }),
+};
+
+export const payrollAPI = {
+  list: (params?: Record<string, string>) => api.get("/payroll", { params }),
+  pay: (data: object) => api.post("/payroll", data),
 };
 
 export const accountingAPI = {

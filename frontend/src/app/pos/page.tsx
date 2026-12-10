@@ -21,7 +21,7 @@ import CoverageModal from "@/components/paint/CoverageModal";
 import ModifierModal from "@/components/pos/ModifierModal";
 import WasteModal from "@/components/pos/WasteModal";
 import { formatModifiers, hasRecipe, modifierKey, type ModifierGroup, type TicketModifier } from "@/lib/recipe";
-import { cafeBillTotals } from "@/lib/cafeBill";
+import { cafeBillTotals, floorChargeOff, type CafeServiceType } from "@/lib/cafeBill";
 import { openKitchenTicket } from "@/lib/kitchenTicket";
 import Link from "next/link";
 
@@ -43,8 +43,9 @@ interface Product {
     tinted?: boolean;
     role?: string;
     shadeCode?: string;
-    recipe?: Array<{ product: string; qty: number; role?: string }>;
+    recipe?: Array<{ product: string; qty: number; role?: string; productName?: string }>;
     modifierGroups?: ModifierGroup[];
+    station?: string;
   };
 }
 
@@ -234,7 +235,10 @@ export default function POSPage() {
   const [showCoverage, setShowCoverage] = useState(false);
   const [relatedItems, setRelatedItems] = useState<Product[]>([]);
   const [coverageNote, setCoverageNote] = useState("");
-  const [serviceType, setServiceType] = useState<"dine_in" | "takeaway">("dine_in");
+  const [serviceType, setServiceType] = useState<CafeServiceType>("dine_in");
+  const [deliveryPlatform, setDeliveryPlatform] = useState("pathao");
+  const [deliveryFee, setDeliveryFee] = useState("0");
+  const [nextToken, setNextToken] = useState("");
   const [showWaste, setShowWaste] = useState(false);
   const [modifierProduct, setModifierProduct] = useState<Product | null>(null);
   const [showCart, setShowCart] = useState(false);
@@ -356,7 +360,11 @@ export default function POSPage() {
       if (sale.table) setTableId(String(sale.table._id || sale.table));
       if (sale.warehouse) setWarehouseId(String(sale.warehouse._id || sale.warehouse));
       if (typeof sale.isVatBill === "boolean") setIncludeVat(sale.isVatBill);
-      if (sale.serviceType === "takeaway" || sale.serviceType === "dine_in") setServiceType(sale.serviceType);
+      if (sale.serviceType === "takeaway" || sale.serviceType === "dine_in" || sale.serviceType === "delivery") {
+        setServiceType(sale.serviceType);
+      }
+      if (sale.deliveryPlatform) setDeliveryPlatform(sale.deliveryPlatform);
+      if (sale.deliveryFee != null) setDeliveryFee(String(sale.deliveryFee));
       if (sale.discount) setInvoiceDiscount(Number(sale.discount) || 0);
       setShowCart(true);
       toast.success(`Loaded ${sale.invoiceNumber}`);
@@ -435,6 +443,16 @@ export default function POSPage() {
       }).catch(() => {});
     }
   }, [tablesOn, recipesOn, roomsOn]);
+
+  useEffect(() => {
+    if (!recipesOn || !floorChargeOff(serviceType)) {
+      setNextToken("");
+      return;
+    }
+    saleAPI.nextToken()
+      .then((res) => setNextToken(String(res.data.data?.tokenNumber || "")))
+      .catch(() => setNextToken(""));
+  }, [recipesOn, serviceType, heldSales.length]);
 
   useEffect(() => {
     if (customerPanel !== "search") return;
@@ -591,6 +609,7 @@ export default function POSPage() {
       vatRate,
       includeVat: vatEnabled && includeVat,
       serviceType,
+      deliveryFee: Number(deliveryFee) || 0,
     })
     : null;
   const taxableAmount = cafeBill ? cafeBill.taxable : foodAfterDiscount;
@@ -675,7 +694,7 @@ export default function POSPage() {
         };
       }),
       subtotal: recipesOn ? foodAfterDiscount : taxableAmount,
-      serviceChargePercent: recipesOn ? (serviceType === "takeaway" ? 0 : serviceChargePercent) : undefined,
+      serviceChargePercent: recipesOn ? (floorChargeOff(serviceType) ? 0 : serviceChargePercent) : undefined,
       serviceChargeAmount: recipesOn ? serviceChargeAmount : undefined,
       discount: invoiceDiscount,
       discountType: "percent",
@@ -689,7 +708,9 @@ export default function POSPage() {
       warehouse: warehouseId,
       notes: coverageNote || undefined,
       serviceType: recipesOn ? serviceType : undefined,
-      table: tablesOn ? tableId || undefined : undefined,
+      deliveryPlatform: recipesOn && serviceType === "delivery" ? deliveryPlatform : undefined,
+      deliveryFee: recipesOn && serviceType === "delivery" ? Number(deliveryFee) || 0 : undefined,
+      table: tablesOn && serviceType === "dine_in" ? tableId || undefined : undefined,
       folioId: roomsOn ? folioId || undefined : undefined,
     };
   };
@@ -699,7 +720,7 @@ export default function POSPage() {
     setPayments([{ method: "cash", amount: 0 }]); setShowPayment(false); setBillMode(null); setIncludeVat(vatEnabled); setSelectedPaymentMethod("cash"); setPayingNow(0);
     setHeldResumeId(null);
     setCustomerPanel(null); setNewCustomer(emptyNewCustomer());
-    setRelatedItems([]); setCoverageNote(""); setServiceType("dine_in"); setTableId(""); setFolioId("");
+    setRelatedItems([]); setCoverageNote(""); setServiceType("dine_in"); setDeliveryPlatform("pathao"); setDeliveryFee("0"); setNextToken(""); setTableId(""); setFolioId("");
     setCustomerSearch(""); setSearchResults([]);
     clearPosDraft();
     loadProducts(); loadHeld();
@@ -814,16 +835,25 @@ export default function POSPage() {
       if (billMode === "estimate") {
         toast.success(`Estimate ${doc.invoiceNumber} created!`);
       } else {
-        toast.success(`Invoice ${doc.invoiceNumber} created!`);
+        toast.success(
+          doc.tokenNumber
+            ? `Invoice ${doc.invoiceNumber} · Token ${doc.tokenNumber}`
+            : `Invoice ${doc.invoiceNumber} created!`
+        );
         if (recipesOn) {
           openKitchenTicket({
             invoiceNumber: doc.invoiceNumber,
             serviceType,
+            tokenNumber: doc.tokenNumber,
+            tableName: tables.find((table) => table._id === tableId)?.name,
             items: cart.map((item) => ({
               productName: item.product.name,
               quantity: item.quantity,
               modifiers: item.modifiers,
               complimentary: item.complimentary,
+              categoryName: typeof item.product.category === "object" ? item.product.category?.name : "",
+              attrs: item.product.attrs,
+              recipeDeducted: item.product.attrs?.recipe,
             })),
           });
         }
@@ -920,8 +950,9 @@ export default function POSPage() {
             </select>
           )}
           {recipesOn && (
-            <div className="flex rounded-lg overflow-hidden border border-brand-200 shrink-0">
-              {([{ id: "dine_in", label: "Dine-in" }, { id: "takeaway", label: "Takeaway" }] as const).map((row) => (
+            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex rounded-lg overflow-hidden border border-brand-200">
+              {([{ id: "dine_in", label: "Dine-in" }, { id: "takeaway", label: "Takeaway" }, { id: "delivery", label: "Delivery" }] as const).map((row) => (
                 <button
                   key={row.id}
                   type="button"
@@ -931,6 +962,32 @@ export default function POSPage() {
                   {row.label}
                 </button>
               ))}
+            </div>
+            {floorChargeOff(serviceType) && nextToken && (
+              <span className="text-xs font-semibold bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-2 py-2">
+                Next token {nextToken}
+              </span>
+            )}
+            {serviceType === "delivery" && (
+              <>
+                <select className="input-field py-2 text-xs w-32" value={deliveryPlatform} onChange={(e) => setDeliveryPlatform(e.target.value)}>
+                  <option value="pathao">Pathao</option>
+                  <option value="foodmandu">Foodmandu</option>
+                  <option value="phone">Phone</option>
+                  <option value="other">Other</option>
+                </select>
+                <input
+                  className="input-field py-2 text-xs w-24"
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={deliveryFee}
+                  onChange={(e) => setDeliveryFee(e.target.value)}
+                  title="Delivery fee"
+                  placeholder="Fee"
+                />
+              </>
+            )}
             </div>
           )}
           <div className="relative flex-1 min-w-[10rem]">
@@ -1395,6 +1452,12 @@ export default function POSPage() {
                 <div className="flex justify-between text-sm">
                   <span className="text-brand-500">Service charge ({serviceChargePercent}%)</span>
                   <span>{formatCurrency(serviceChargeAmount)}</span>
+                </div>
+              )}
+              {recipesOn && serviceType === "delivery" && Number(deliveryFee) > 0 && (
+                <div className="flex justify-between text-sm">
+                  <span className="text-brand-500">Delivery fee</span>
+                  <span>{formatCurrency(Number(deliveryFee) || 0)}</span>
                 </div>
               )}
               {vatEnabled && (

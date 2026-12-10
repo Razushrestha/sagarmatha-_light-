@@ -15,6 +15,7 @@ const userSchema = new mongoose.Schema({
   customRole: { type: mongoose.Schema.Types.ObjectId, ref: 'Role' },
   permissions: [{ type: String }],
   avatar: { type: String },
+  salaryMonthly: { type: Number, default: 0, min: 0 },
   isActive: { type: Boolean, default: true },
   mustChangePassword: { type: Boolean, default: false },
   twoFactorEnabled: { type: Boolean, default: false },

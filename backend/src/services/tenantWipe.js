@@ -30,6 +30,7 @@ const Room = require('../models/Room');
 const Stay = require('../models/Stay');
 const Folio = require('../models/Folio');
 const ChannelReservation = require('../models/ChannelReservation');
+const PayrollPayment = require('../models/PayrollPayment');
 const { tenantUploadDir } = require('../utils/storageUsage');
 
 const TENANT_MODELS = [
@@ -38,6 +39,7 @@ const TENANT_MODELS = [
   Sale, SaleReturn, Purchase, PurchaseReturn, Expense, Electrician,
   Notification, AuditLog, Settings, Role, Shift,
   DiningTable, PriceRule, StockLot, DeliveryChallan, Room, Stay, Folio, ChannelReservation,
+  PayrollPayment,
 ];
 
 async function wipeTenantData(tenantId) {

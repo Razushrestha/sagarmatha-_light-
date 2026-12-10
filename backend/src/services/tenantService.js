@@ -26,14 +26,26 @@ const PAINT_UNITS = [
   { name: 'Piece', shortName: 'Pcs' },
   { name: 'Litre', shortName: 'L' },
   { name: 'Millilitre', shortName: 'ml' },
-  { name: 'Gallon', shortName: 'Gal' },
-  { name: 'Tin', shortName: 'Tin' },
-  { name: 'Can', shortName: 'Can' },
-  { name: 'Drum', shortName: 'Drum' },
-  { name: 'Box', shortName: 'Box' },
   { name: 'Kilogram', shortName: 'Kg' },
   { name: 'Gram', shortName: 'g' },
+  { name: 'Meter', shortName: 'm' },
+  { name: 'Square Feet', shortName: 'Sq. Ft.' },
+  { name: 'Roll', shortName: 'Roll' },
+  { name: 'Box', shortName: 'Box' },
+  { name: 'Pack', shortName: 'Pack' },
+  { name: 'Bag', shortName: 'Bag' },
   { name: 'Set', shortName: 'Set' },
+  { name: 'Can', shortName: 'Can' },
+  { name: 'Pair', shortName: 'Pair' },
+  { name: 'Sheet', shortName: 'Sheet' },
+  { name: 'Dozen', shortName: 'Dzn' },
+];
+
+/** Old paint catalog rows to hide after the paint unit list was tightened */
+const RETIRED_PAINT_UNITS = [
+  { name: 'Gallon', shortName: 'Gal' },
+  { name: 'Tin', shortName: 'Tin' },
+  { name: 'Drum', shortName: 'Drum' },
 ];
 
 /** Cafe / F&B stock and menu units */
@@ -112,6 +124,7 @@ function allCatalogKeys() {
   for (const list of Object.values(INDUSTRY_UNITS)) {
     for (const key of catalogKeySet(list)) keys.add(key);
   }
+  for (const key of catalogKeySet(RETIRED_PAINT_UNITS)) keys.add(key);
   return keys;
 }
 

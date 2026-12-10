@@ -30,9 +30,10 @@ export type ProductFormState = {
   commissionPercent: string;
   paintRole?: string;
   packLitres?: string;
+  kitchenStation?: string;
 };
 
-type Option = { _id: string; name: string };
+type Option = { _id: string; name: string; shortName?: string };
 
 export const emptyProductForm: ProductFormState = {
   name: "",
@@ -54,12 +55,15 @@ export const emptyProductForm: ProductFormState = {
   commissionPercent: "5",
   paintRole: "stock",
   packLitres: "",
+  kitchenStation: "",
 };
 
 export function productPayload(form: ProductFormState, images: string[], existingAttrs?: Record<string, unknown>) {
-  const { paintRole, packLitres, ...rest } = form;
+  const { paintRole, packLitres, kitchenStation, ...rest } = form;
   const role = paintRole || "stock";
   const attrs: Record<string, unknown> = { ...(existingAttrs || {}), role, tinted: role === "tinted" || existingAttrs?.tinted === true };
+  if (kitchenStation === "kitchen" || kitchenStation === "drinks") attrs.station = kitchenStation;
+  else delete attrs.station;
   if (role === "paint_base") attrs.packLitres = Number(packLitres) || 4;
   else if (role === "stock") {
     if (packLitres) attrs.packLitres = Number(packLitres);
@@ -219,7 +223,10 @@ export default function ProductFormFields({
               <div className="flex gap-2">
                 <div className="min-w-0 flex-1">
                   <SelectField value={form.unit} onChange={(v) => update("unit", v)} placeholder="Select unit"
-                    options={units.map((u) => ({ value: u._id, label: u.name }))} />
+                    options={units.map((u) => ({
+                      value: u._id,
+                      label: u.shortName && u.shortName !== u.name ? `${u.name} (${u.shortName})` : u.name,
+                    }))} />
                 </div>
                 <button
                   type="button"
@@ -280,6 +287,7 @@ export default function ProductFormFields({
 
         {recipesOn && (
           <FormSection title="Cafe role" description="Ingredients are stocked. Menu items are made to order from a recipe.">
+            <FormGrid cols={2}>
             <FormField label="Role">
               <select className="input-field" value={["menu", "ingredient"].includes(form.paintRole || "") ? form.paintRole : "stock"} onChange={(e) => update("paintRole", e.target.value)}>
                 <option value="stock">Sellable (no recipe)</option>
@@ -287,6 +295,14 @@ export default function ProductFormFields({
                 <option value="ingredient">Ingredient (beans, milk, cup)</option>
               </select>
             </FormField>
+            <FormField label="Kitchen ticket">
+              <select className="input-field" value={form.kitchenStation || ""} onChange={(e) => update("kitchenStation", e.target.value)}>
+                <option value="">Auto (name / category)</option>
+                <option value="kitchen">Kitchen (momo / food)</option>
+                <option value="drinks">Drinks</option>
+              </select>
+            </FormField>
+            </FormGrid>
           </FormSection>
         )}
 

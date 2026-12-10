@@ -13,6 +13,7 @@ const paintRoutes = require('./paint');
 const cafeRoutes = require('./cafe');
 const shiftRoutes = require('./shifts');
 const hotelRoutes = require('./hotel');
+const payrollRoutes = require('./payroll');
 
 function mountApi(app) {
   app.use('/api/public', publicRoutes);
@@ -29,6 +30,7 @@ function mountApi(app) {
   app.use('/api/cafe', cafeRoutes);
   app.use('/api/shifts', shiftRoutes);
   app.use('/api/hotel', hotelRoutes);
+  app.use('/api/payroll', payrollRoutes);
   app.use('/api', miscRoutes);
 }
 

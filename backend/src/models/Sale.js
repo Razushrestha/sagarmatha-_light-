@@ -82,7 +82,10 @@ const saleSchema = new mongoose.Schema({
   changeAmount: { type: Number, default: 0 },
   isVatBill: { type: Boolean, default: true },
   notes: { type: String },
-  serviceType: { type: String, enum: ['dine_in', 'takeaway'] },
+  serviceType: { type: String, enum: ['dine_in', 'takeaway', 'delivery'] },
+  tokenNumber: { type: String },
+  deliveryPlatform: { type: String, enum: ['pathao', 'foodmandu', 'phone', 'other'] },
+  deliveryFee: { type: Number, default: 0, min: 0 },
   table: { type: mongoose.Schema.Types.ObjectId, ref: 'DiningTable' },
   splitFrom: { type: mongoose.Schema.Types.ObjectId, ref: 'Sale' },
   happyHourPercent: { type: Number, default: 0 },
@@ -114,5 +117,6 @@ saleSchema.index({ tenantId: 1, customer: 1, createdAt: -1 });
 saleSchema.index({ tenantId: 1, electrician: 1, createdAt: -1 });
 saleSchema.index({ tenantId: 1, folioId: 1, createdAt: -1 });
 saleSchema.index({ tenantId: 1, table: 1, isHeld: 1 });
+saleSchema.index({ tenantId: 1, serviceType: 1, createdAt: -1 });
 
 module.exports = mongoose.model('Sale', saleSchema);

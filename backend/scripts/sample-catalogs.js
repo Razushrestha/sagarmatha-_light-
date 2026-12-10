@@ -3,7 +3,7 @@
  * SHOP_EMAIL and SHOP_PASSWORD required.
  */
 const { createSession } = require('./lib/httpSession');
-const { seedPaintCatalog, seedCafeCatalog } = require('./lib/sampleCatalogs');
+const { seedPaintCatalog, seedCafeCatalog, seedMomoCatalog } = require('./lib/sampleCatalogs');
 
 const API = process.env.API_URL || `http://127.0.0.1:${process.env.PORT || process.env.BACKEND_PORT || 5000}/api`;
 
@@ -32,8 +32,12 @@ async function main() {
     const catalog = await seedCafeCatalog(session, { secret: 'sample', key: 's' });
     console.log('Cafe catalog ready', { latte: catalog.latte.name });
   }
-  if (industry !== 'paint' && industry !== 'cafe' && process.env.FORCE_PAINT !== '1' && process.env.FORCE_CAFE !== '1') {
-    console.log('Shop is not paint or cafe. Set FORCE_PAINT=1 or FORCE_CAFE=1 to seed anyway.');
+  if (industry === 'cafe' || process.env.FORCE_MOMO === '1') {
+    const catalog = await seedMomoCatalog(session, { secret: 'momo', key: 'm' });
+    console.log('Momo catalog ready', { steam: catalog.steam.name, coke: catalog.coke.name });
+  }
+  if (industry !== 'paint' && industry !== 'cafe' && process.env.FORCE_PAINT !== '1' && process.env.FORCE_CAFE !== '1' && process.env.FORCE_MOMO !== '1') {
+    console.log('Shop is not paint or cafe. Set FORCE_PAINT=1, FORCE_CAFE=1, or FORCE_MOMO=1 to seed anyway.');
   }
 }
 

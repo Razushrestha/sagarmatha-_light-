@@ -11,6 +11,9 @@ async function shopBasics(session) {
 }
 
 async function createProduct(session, body) {
+  const existing = await session.get('/products', { params: { search: body.name, limit: '20' } });
+  const found = (existing.data?.data || []).find((row) => String(row.name) === String(body.name));
+  if (found) return found;
   const res = await session.post('/products', body);
   if (res.status !== 201) throw new Error(`Product ${body.name}: ${JSON.stringify(res.data)}`);
   return res.data.data;
@@ -149,4 +152,129 @@ async function seedCafeCatalog(session, { secret = 'cafe', key = 'c' } = {}) {
   return { unit, warehouse, category: category.data?.data, beans, milk, oat, cup, latte };
 }
 
-module.exports = { seedPaintCatalog, seedCafeCatalog };
+async function seedMomoCatalog(session, { secret = 'momo', key = 'm' } = {}) {
+  const { momoModifierGroups } = require('../../src/config/momo');
+  const { unit, warehouse } = await shopBasics(session);
+  const momoCat = await session.post('/categories', { name: `${secret}-momo` });
+  const drinkCat = await session.post('/categories', { name: `${secret}-drinks` });
+  const mix = async (name, skuPrefix, price) => createProduct(session, {
+    name: `${secret}-${name}`,
+    sku: sku(skuPrefix, key),
+    sellingPrice: price,
+    purchasePrice: Math.round(price * 0.6),
+    currentStock: 8000,
+    unit,
+    warehouse,
+    attrs: { role: 'ingredient' },
+  });
+  const flour = await mix('flour', 'MF', 1);
+  const veg = await mix('veg-mix', 'MV', 2);
+  const chicken = await mix('chicken-mix', 'MC', 3);
+  const buff = await mix('buff-mix', 'MB', 2.5);
+  const pork = await mix('pork-mix', 'MP', 3.2);
+  const gravy = await mix('tomato-gravy', 'MG', 1.5);
+  const broth = await mix('jhol-broth', 'MJ', 1);
+  const achar = await mix('achar', 'MA', 1);
+  const cheese = await mix('cheese', 'ME', 4);
+  const fillings = { Veg: veg._id, Chicken: chicken._id, Buff: buff._id, Pork: pork._id };
+  const groups = momoModifierGroups(fillings, { achar: achar._id, cheese: cheese._id });
+  const dough = [
+    { product: flour._id, productName: flour.name, qty: 120, role: 'wrapper', scale: true },
+    { product: veg._id, productName: veg.name, qty: 150, role: 'filling', scale: true },
+  ];
+  const addStyle = async (name, skuPrefix, price, extraLines = []) => {
+    const product = await createProduct(session, {
+      name: `${secret}-${name}`,
+      sku: sku(skuPrefix, key),
+      sellingPrice: price,
+      purchasePrice: 0,
+      currentStock: 0,
+      unit,
+      warehouse,
+      category: momoCat.data?.data?._id,
+      attrs: { role: 'menu', station: 'kitchen' },
+    });
+    const saved = await session.put(`/cafe/recipes/${product._id}`, {
+      recipe: [...dough, ...extraLines],
+      modifierGroups: groups,
+    });
+    if (saved.status !== 200) throw new Error(`${name} recipe: ${JSON.stringify(saved.data)}`);
+    return product;
+  };
+  const steam = await addStyle('steam-momo', 'MS', 180);
+  const fried = await addStyle('fried-momo', 'MR', 200);
+  const cmomo = await addStyle('c-momo', 'MZ', 220, [
+    { product: gravy._id, productName: gravy.name, qty: 80, role: 'gravy', scale: true },
+  ]);
+  const kothey = await addStyle('kothey-momo', 'MK', 210);
+  const jhol = await addStyle('jhol-momo', 'MH', 230, [
+    { product: broth._id, productName: broth.name, qty: 250, role: 'broth', scale: true },
+  ]);
+  const coke = await createProduct(session, {
+    name: `${secret}-coke`,
+    sku: sku('DK', key),
+    sellingPrice: 60,
+    purchasePrice: 40,
+    currentStock: 80,
+    unit,
+    warehouse,
+    category: drinkCat.data?.data?._id,
+    attrs: { role: 'stock', station: 'drinks' },
+  });
+  const sprite = await createProduct(session, {
+    name: `${secret}-sprite`,
+    sku: sku('DS', key),
+    sellingPrice: 60,
+    purchasePrice: 40,
+    currentStock: 80,
+    unit,
+    warehouse,
+    category: drinkCat.data?.data?._id,
+    attrs: { role: 'stock', station: 'drinks' },
+  });
+  const combo = await createProduct(session, {
+    name: `${secret}-momo-coke`,
+    sku: sku('MX', key),
+    sellingPrice: 220,
+    purchasePrice: 0,
+    currentStock: 0,
+    unit,
+    warehouse,
+    category: momoCat.data?.data?._id,
+    attrs: { role: 'menu', station: 'kitchen' },
+  });
+  const comboRecipe = await session.put(`/cafe/recipes/${combo._id}`, {
+    recipe: [
+      { product: flour._id, productName: flour.name, qty: 120, role: 'wrapper', scale: true },
+      { product: veg._id, productName: veg.name, qty: 150, role: 'filling', scale: true },
+      { product: coke._id, productName: coke.name, qty: 1, role: 'drink', scale: false },
+    ],
+    modifierGroups: momoModifierGroups(fillings),
+  });
+  if (comboRecipe.status !== 200) throw new Error(`Combo recipe: ${JSON.stringify(comboRecipe.data)}`);
+  return {
+    unit,
+    warehouse,
+    momoCategory: momoCat.data?.data,
+    drinkCategory: drinkCat.data?.data,
+    flour,
+    veg,
+    chicken,
+    buff,
+    pork,
+    steam,
+    fried,
+    cmomo,
+    kothey,
+    jhol,
+    gravy,
+    broth,
+    achar,
+    cheese,
+    coke,
+    sprite,
+    combo,
+  };
+}
+
+module.exports = { seedPaintCatalog, seedCafeCatalog, seedMomoCatalog };

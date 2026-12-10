@@ -16,9 +16,9 @@ import { NAV_SHORTCUT_HINT } from "@/lib/navShortcuts";
 import type { ShopModules } from "@/lib/industry";
 
 const navigation = [
-  { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard, permission: "reports:view" },
   { name: "POS / Sales", href: "/pos", icon: ShoppingCart, permission: "pos:access" },
   { name: "Sales List", href: "/sales", icon: FileSearch, permission: "invoice:read" },
+  { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard, permission: "reports:view" },
   { name: "Quotations", href: "/quotations", icon: FileText, permission: "invoice:read", module: "quotations" },
   {
     name: "Inventory", icon: Package, permission: "product:read",
@@ -122,8 +122,6 @@ export default function Sidebar({ collapsed, onToggleCollapse, mobileOpen = fals
   };
 
   const partnerLabel = user?.partnerLabel?.plural || "Partners";
-  const industry = user?.industry || "hardware";
-  const billingLast = industry === "cafe" || industry === "hotel";
   const filteredNav = navigation
     .filter((item) => {
       const perms = item.permissions || (item.permission ? [item.permission] : []);
@@ -132,18 +130,6 @@ export default function Sidebar({ collapsed, onToggleCollapse, mobileOpen = fals
     })
     .filter((item) => !item.module || hasModule(item.module as keyof ShopModules))
     .map((item) => (item.partnerItem ? { ...item, name: partnerLabel } : item));
-
-  // Cafe/hotel: keep POS & sales list near the end (after floor ops), unlike hardware.
-  if (billingLast) {
-    const billingHrefs = new Set(["/pos", "/sales"]);
-    const billing = filteredNav.filter((item) => item.href && billingHrefs.has(item.href));
-    const rest = filteredNav.filter((item) => !(item.href && billingHrefs.has(item.href)));
-    const insertAt = rest.findIndex(
-      (item) => item.href === "/settings" || item.href === "/notifications" || item.href === "/audit"
-    );
-    const at = insertAt < 0 ? rest.length : insertAt;
-    filteredNav.splice(0, filteredNav.length, ...rest.slice(0, at), ...billing, ...rest.slice(at));
-  }
 
   const hideLabels = collapsed && !mobileOpen;
 

@@ -12,6 +12,7 @@ import toast from "react-hot-toast";
 import Modal from "@/components/ui/Modal";
 import ActionMenu from "@/components/ui/ActionMenu";
 import SaleEditForm, { SaleEditPayload, SaleForEdit } from "@/components/sales/SaleEditForm";
+import { useAuth } from "@/context/AuthContext";
 
 interface Sale {
   _id: string;
@@ -26,11 +27,30 @@ interface Sale {
   status: string;
   createdAt: string;
   createdBy?: { name: string };
+  serviceType?: string;
+  tokenNumber?: string;
+  deliveryPlatform?: string;
+  table?: { name?: string } | string;
 }
 
 type ListFilter = "all" | "invoice" | "estimate";
 
+function serviceLabel(sale: Sale) {
+  if (sale.serviceType === "takeaway") return sale.tokenNumber ? `Takeaway · ${sale.tokenNumber}` : "Takeaway";
+  if (sale.serviceType === "delivery") {
+    const bits = ["Delivery", sale.deliveryPlatform, sale.tokenNumber].filter(Boolean);
+    return bits.join(" · ");
+  }
+  if (sale.serviceType === "dine_in") {
+    const table = typeof sale.table === "object" ? sale.table?.name : "";
+    return table ? `Dine-in · ${table}` : "Dine-in";
+  }
+  return "—";
+}
+
 export default function SalesPage() {
+  const { hasModule } = useAuth();
+  const floorOn = hasModule("recipes");
   const [sales, setSales] = useState<Sale[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<ListFilter>("all");
@@ -173,6 +193,7 @@ export default function SalesPage() {
             <tr>
               <th className="table-header">Invoice</th>
               <th className="table-header">Type</th>
+              {floorOn && <th className="table-header">Service</th>}
               <th className="table-header">Customer</th>
               <th className="table-header">Total</th>
               <th className="table-header">Paid</th>
@@ -185,11 +206,11 @@ export default function SalesPage() {
           <tbody className="divide-y divide-brand-50">
             {loading ? (
               [...Array(5)].map((_, i) => (
-                <tr key={i}><td colSpan={9} className="table-cell"><div className="h-10 bg-brand-50 rounded animate-pulse" /></td></tr>
+                <tr key={i}><td colSpan={floorOn ? 10 : 9} className="table-cell"><div className="h-10 bg-brand-50 rounded animate-pulse" /></td></tr>
               ))
             ) : sales.length === 0 ? (
               <tr>
-                <td colSpan={9} className="table-cell text-center py-12 text-gray-400">
+                <td colSpan={floorOn ? 10 : 9} className="table-cell text-center py-12 text-gray-400">
                   <FileText className="w-12 h-12 mx-auto mb-2 opacity-50" />No sales found
                 </td>
               </tr>
@@ -199,8 +220,12 @@ export default function SalesPage() {
                 const net = Math.max(0, (sale.total || 0) - returned);
                 return (
                 <tr key={sale._id} className="hover:bg-brand-50/50 transition-colors">
-                  <td className="table-cell font-medium text-brand-700">{sale.invoiceNumber}</td>
+                  <td className="table-cell font-medium text-brand-700">
+                    {sale.invoiceNumber}
+                    {sale.tokenNumber && <p className="text-xs font-normal text-gray-500">Token {sale.tokenNumber}</p>}
+                  </td>
                   <td className="table-cell capitalize text-brand-500">{sale.type === "estimate" ? "Estimate" : "Invoice"}</td>
+                  {floorOn && <td className="table-cell text-sm text-brand-700">{serviceLabel(sale)}</td>}
                   <td className="table-cell">{sale.customer?.name || sale.customerName || "Walk-in"}</td>
                   <td className="table-cell font-medium">
                     {formatCurrency(net)}

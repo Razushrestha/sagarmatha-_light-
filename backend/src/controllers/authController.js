@@ -305,7 +305,7 @@ exports.getRoles = async (_req, res) => {
 
 exports.updateUser = async (req, res) => {
   try {
-    const { name, email, password, phone, role } = req.body;
+    const { name, email, password, phone, role, salaryMonthly } = req.body;
     const actor = req.user;
     const user = await User.findById(req.params.id).select('+password');
     if (!user) return res.status(404).json({ success: false, message: 'User not found.' });
@@ -343,6 +343,13 @@ exports.updateUser = async (req, res) => {
     }
     if (name != null && String(name).trim()) user.name = String(name).trim();
     if (phone != null) user.phone = String(phone).trim();
+    if (salaryMonthly != null) {
+      const salary = Number(salaryMonthly);
+      if (!Number.isFinite(salary) || salary < 0) {
+        return res.status(400).json({ success: false, message: 'Salary must be 0 or more.' });
+      }
+      user.salaryMonthly = salary;
+    }
     if (role && DEFAULT_ROLES[role] && role !== 'platform_admin') user.role = role;
     if (password) {
       if (String(password).length < 6) {
@@ -370,6 +377,7 @@ exports.updateUser = async (req, res) => {
         email: user.email,
         phone: user.phone,
         role: user.role,
+        salaryMonthly: user.salaryMonthly || 0,
         isActive: user.isActive,
       },
     });

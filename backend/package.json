@@ -17,6 +17,8 @@
     "test:isolation-bot": "node scripts/isolation-bot.js",
     "test:isolation-industry": "node scripts/isolation-industry.js",
     "test:cafe-bill": "node scripts/cafe-bill-check.js",
+    "test:momo": "node scripts/momo-check.js",
+    "test:momo-api": "node scripts/momo-check.js --api",
     "test:posting": "node scripts/posting-check.js",
     "test:later-phases": "node scripts/later-phases-check.js",
     "test:ledger": "node scripts/ledger-check.js",

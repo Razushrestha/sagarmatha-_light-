@@ -117,7 +117,7 @@ const Settings = require('../models/Settings');
 const { scoped } = require('../utils/tenantQuery');
 const { matchingHappyHour, applyHappyHourToItems } = require('../utils/happyHour');
 const { getDefaultWarehouseId } = require('../utils/warehouse');
-const { cafeBillTotals } = require('../utils/cafeBill');
+const { cafeBillTotals, normalizeServiceType, floorChargeOff } = require('../utils/cafeBill');
 const { nextInvoiceNumber } = require('../utils/invoiceNumber');
 
 function round2(n) {
@@ -145,7 +145,7 @@ async function applyCafeTotalsToBody(req, body) {
   const scPercent = Number(settings?.serviceChargePercent);
   const vatOn = settings?.vatEnabled !== false;
   const vatRate = vatOn ? Number(settings?.vatRate) : 0;
-  const serviceType = body.serviceType === 'takeaway' ? 'takeaway' : 'dine_in';
+  const serviceType = normalizeServiceType(body.serviceType);
   body.serviceType = serviceType;
   const bill = cafeBillTotals({
     food: Number(body.subtotal) || 0,
@@ -153,12 +153,14 @@ async function applyCafeTotalsToBody(req, body) {
     vatRate: Number.isFinite(vatRate) ? vatRate : 13,
     includeVat: vatOn && body.isVatBill !== false,
     serviceType,
+    deliveryFee: body.deliveryFee,
   });
   if (!vatOn) {
     body.isVatBill = false;
     body.type = body.type === 'quotation' ? body.type : 'estimate';
   }
-  body.serviceChargePercent = serviceType === 'takeaway' ? 0 : (Number.isFinite(scPercent) ? scPercent : 10);
+  body.serviceChargePercent = floorChargeOff(serviceType) ? 0 : (Number.isFinite(scPercent) ? scPercent : 10);
+  body.deliveryFee = bill.deliveryFee;
   body.serviceChargeAmount = bill.serviceCharge;
   body.vatAmount = bill.vatAmount;
   body.total = bill.total;

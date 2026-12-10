@@ -7,7 +7,12 @@ const mongoose = require('mongoose');
 
 function asProductId(id) {
   if (!id) return null;
-  if (typeof id === 'object') return asProductId(id._id || id.id);
+  if (id instanceof mongoose.Types.ObjectId) return id;
+  if (typeof id === 'object') {
+    const nested = id._id || id.id;
+    if (nested && nested !== id) return asProductId(nested);
+    return id;
+  }
   return id;
 }
 
@@ -90,4 +95,4 @@ async function changeStock({
   return product;
 }
 
-module.exports = { changeStock };
+module.exports = { changeStock, asProductId };

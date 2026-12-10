@@ -15,6 +15,7 @@ export type ModifierOption = {
   replaceProduct?: string;
   extraRole?: string;
   extraQty?: number;
+  extraProduct?: string;
 };
 
 export type ModifierGroup = {

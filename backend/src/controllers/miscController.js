@@ -117,8 +117,12 @@ exports.getUnits = async (req, res) => {
   const {
     unitAllowedForIndustry,
     sortUnitsForIndustry,
+    syncTenantUnits,
   } = require('../services/tenantService');
   const industry = req.tenant?.industry || 'hardware';
+  if (industry === 'paint' || industry === 'cafe' || industry === 'hotel') {
+    await syncTenantUnits(industry);
+  }
   const units = await Unit.find(scoped(req, { isActive: true })).lean();
   const filtered = sortUnitsForIndustry(
     units.filter((unit) => unitAllowedForIndustry(unit, industry)),
