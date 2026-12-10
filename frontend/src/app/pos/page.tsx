@@ -37,6 +37,7 @@ interface Product {
   images?: string[];
   category?: { _id: string; name: string } | string;
   brand?: { _id: string; name: string } | string;
+  unit?: { name?: string; shortName?: string } | string;
   commissionPercent?: number;
   attrs?: {
     tinted?: boolean;
@@ -654,6 +655,9 @@ export default function POSPage() {
           productName: item.product.name,
           sku: item.product.sku,
           quantity: item.quantity,
+          unit: typeof item.product.unit === "string"
+            ? item.product.unit
+            : (item.product.unit?.shortName || item.product.unit?.name || "Pcs"),
           unitPrice: item.unitPrice,
           discount: item.discount,
           vatRate: applyVat ? vatRate : 0,

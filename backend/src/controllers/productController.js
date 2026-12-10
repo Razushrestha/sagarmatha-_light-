@@ -11,6 +11,8 @@ const {
   importRows,
 } = require('../utils/productSpreadsheet');
 const { scoped, parsePaging, mustBelongToShop } = require('../utils/tenantQuery');
+const { createPurchasesFromImport } = require('../utils/importPurchases');
+const Supplier = require('../models/Supplier');
 const { compressProductImage, unlinkQuiet } = require('../utils/imageCompress');
 const path = require('path');
 
@@ -286,8 +288,26 @@ exports.importProducts = async (req, res) => {
     }
 
     const supplierId = req.body?.supplierId || req.query?.supplierId || undefined;
+    if (supplierId) {
+      const supplier = await Supplier.findOne(scoped(req, { _id: supplierId })).lean();
+      mustBelongToShop(supplier, req, 'Supplier not found.');
+    }
     const rawRows = await parseSpreadsheetBuffer(req.file.buffer, req.file.originalname);
     const result = await importRows(rawRows, { supplierId });
+    let purchases = [];
+    if (supplierId && result.purchaseLines?.length) {
+      purchases = await createPurchasesFromImport({
+        supplierId,
+        warehouseId: result.warehouseId,
+        userId: req.user._id,
+        req,
+        lines: result.purchaseLines,
+      });
+    }
+    delete result.purchaseLines;
+    delete result.warehouseId;
+    result.purchasesCreated = purchases.length;
+    result.purchases = purchases;
     await invalidateShopCache(['products', 'dashboard', 'reports', 'categories']);
     await createAuditLog(
       req.user._id,
@@ -299,6 +319,7 @@ exports.importProducts = async (req, res) => {
         created: result.created,
         updated: result.updated,
         errors: result.errors.length,
+        purchasesCreated: purchases.length,
         supplierId: supplierId || null,
       },
       req

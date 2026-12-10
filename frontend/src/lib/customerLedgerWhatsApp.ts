@@ -14,6 +14,7 @@ type PaymentRow = {
   amount: number;
   method: string;
   type?: string;
+  voucherDate?: string;
   createdAt: string;
 };
 
@@ -68,7 +69,7 @@ function buildLedgerLines(sales: SaleRow[], payments: PaymentRow[]): LedgerLine[
     credit: 0,
   }));
   const payLines: LedgerLine[] = payments.map((p, idx) => ({
-    date: p.createdAt,
+    date: p.voucherDate || p.createdAt,
     particulars: `${(p.method || "cash").toUpperCase()} A/C`,
     voucher: p.type === "refund" ? "Refund" : "Receipt",
     voucherNo: String(idx + 1),

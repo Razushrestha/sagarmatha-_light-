@@ -12,18 +12,25 @@ const CustomerPayment = require('../models/CustomerPayment');
 const { applyAllocationsToSale, applyRefundToSale } = require('../utils/saleReturn');
 const { recordStoreCredit, reconcileCustomerOutstanding } = require('../utils/salePayments');
 
+function productRef(value) {
+  if (!value) return null;
+  if (typeof value === 'object') return value._id || value.id || null;
+  return value;
+}
+
 async function applyItemStock(item, { sign, session, warehouseId, type, reference, referenceId, userId }) {
   const lines = Array.isArray(item.recipeDeducted) && item.recipeDeducted.length ? item.recipeDeducted : null;
-  if (!lines && !item.product) return null;
+  const qty = Number(item.quantity);
+  if (!(qty > 0)) return null;
   if (lines) {
     let last = null;
     for (const line of lines) {
-      const qty = Number(line.qty) * Number(item.quantity);
-      if (!(qty > 0)) continue;
+      const lineQty = Number(line.qty) * qty;
+      if (!(lineQty > 0)) continue;
       last = await changeStock({
-        productId: line.product,
+        productId: productRef(line.product),
         productName: line.productName,
-        delta: sign * qty,
+        delta: sign * lineQty,
         session,
         warehouseId,
         type,
@@ -34,10 +41,14 @@ async function applyItemStock(item, { sign, session, warehouseId, type, referenc
     }
     return last;
   }
+  const productId = productRef(item.product);
+  if (!productId) {
+    throw new Error(`Cannot update stock for ${item.productName || 'item'}: missing product.`);
+  }
   return changeStock({
-    productId: item.product,
+    productId,
     productName: item.productName,
-    delta: sign * Number(item.quantity),
+    delta: sign * qty,
     session,
     warehouseId,
     type,
@@ -225,10 +236,16 @@ const processSaleReturn = async (saleReturn, originalSale, userId, req, extra = 
     let dueReduce = 0;
     let storeCredit = 0;
 
-    for (const item of saleReturn.items) {
-      const original = (originalSale?.items || []).find((row) => String(row.product) === String(item.product));
+    const returnLines = (Array.isArray(saleReturn.items) && saleReturn.items.length)
+      ? saleReturn.items
+      : parts.flatMap((part) => part.items || []);
+    for (const item of returnLines) {
+      const original = (originalSale?.items || []).find((row) => (
+        String(productRef(row.product)) === String(productRef(item.product))
+      ));
       await applyItemStock({
-        ...item,
+        ...(item.toObject ? item.toObject() : item),
+        product: productRef(item.product) || productRef(original?.product),
         recipeDeducted: item.recipeDeducted?.length ? item.recipeDeducted : original?.recipeDeducted,
       }, {
         sign: 1,

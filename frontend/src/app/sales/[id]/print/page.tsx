@@ -28,7 +28,7 @@ interface Sale {
   customerAddress?: string;
   customerPan?: string;
   customer?: { name: string; phone: string; address?: string; pan?: string; vatNumber?: string };
-  items: Array<{ productName: string; sku?: string; quantity: number; unitPrice: number; subtotal: number; tinted?: boolean; shadeCode?: string; modifiers?: Array<{ group: string; option: string }>; complimentary?: boolean }>;
+  items: Array<{ productName: string; sku?: string; quantity: number; unit?: string; unitPrice: number; subtotal: number; tinted?: boolean; shadeCode?: string; modifiers?: Array<{ group: string; option: string }>; complimentary?: boolean; product?: { unit?: { name?: string; shortName?: string } | string } }>;
   serviceType?: string;
   serviceChargePercent?: number;
   serviceChargeAmount?: number;
@@ -399,6 +399,7 @@ export default function InvoicePrintPage() {
               <th className="px-3 py-2 text-left">#</th>
               <th className="px-3 py-2 text-left">Description</th>
               <th className="px-3 py-2 text-right">Qty</th>
+              <th className="px-3 py-2 text-center">Unit</th>
               <th className="px-3 py-2 text-right">Rate</th>
               <th className="px-3 py-2 text-right">Amount</th>
             </tr>
@@ -419,6 +420,7 @@ export default function InvoicePrintPage() {
                   {item.sku && <p className="text-xs text-gray-400">{item.sku}</p>}
                 </td>
                 <td className="px-3 py-2 text-right">{item.quantity}</td>
+                <td className="px-3 py-2 text-center text-gray-700">{item.unit || "Pcs"}</td>
                 <td className="px-3 py-2 text-right">{formatCurrency(item.unitPrice)}</td>
                 <td className="px-3 py-2 text-right font-medium">{formatCurrency(item.subtotal)}</td>
               </tr>

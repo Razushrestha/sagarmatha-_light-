@@ -9,10 +9,12 @@ const customerPaymentSchema = new mongoose.Schema({
   method: { type: String, enum: ['cash', 'bank', 'esewa', 'khalti', 'fonepay', 'cheque', 'credit_note'], default: 'cash' },
   reference: { type: String },
   notes: { type: String },
+  voucherDate: { type: Date, default: Date.now },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
 }, { timestamps: true });
 
 customerPaymentSchema.index({ customer: 1, createdAt: -1 });
+customerPaymentSchema.index({ customer: 1, voucherDate: -1 });
 
 applyTenantPlugin(customerPaymentSchema);
 customerPaymentSchema.index({ tenantId: 1, customer: 1, createdAt: -1 });

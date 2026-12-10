@@ -17,7 +17,8 @@ import {
   printAccountLedger,
 } from "@/lib/ledgerStatement";
 import AccountLedgerTable from "@/components/ledger/AccountLedgerTable";
-import { formatAdSlash, formatBsDash } from "@/lib/nepaliDate";
+import { formatAdSlash, formatBsDash, todayISO } from "@/lib/nepaliDate";
+import DateInput from "@/components/ui/DateInput";
 
 interface Customer {
   _id: string;
@@ -52,6 +53,7 @@ interface PaymentRow {
   method: string;
   type?: string;
   reference?: string;
+  voucherDate?: string;
   createdAt: string;
   createdBy?: { name: string };
 }
@@ -68,7 +70,7 @@ function buildLedger(sales: SaleRow[], payments: PaymentRow[]): StatementLine[] 
   }));
   const payLines: StatementLine[] = payments.map((p) => ({
     key: `pay-${p._id}`,
-    date: p.createdAt,
+    date: p.voucherDate || p.createdAt,
     particulars: (p.method || "Cash").replace(/^./, (c) => c.toUpperCase()),
     voucherNo: p.reference || "",
     refNo: p.reference || "",
@@ -97,6 +99,7 @@ export default function CustomerDetailPage() {
   const [refundMethod, setRefundMethod] = useState("cash");
   const [reference, setReference] = useState("");
   const [refundReference, setRefundReference] = useState("");
+  const [voucherDate, setVoucherDate] = useState(todayISO());
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
@@ -127,7 +130,12 @@ export default function CustomerDetailPage() {
     if (!payAmount || payAmount <= 0) return toast.error("Enter a valid amount");
     setSaving(true);
     try {
-      const res = await customerAPI.receivePayment(customer._id, { amount: payAmount, method, reference });
+      const res = await customerAPI.receivePayment(customer._id, {
+        amount: payAmount,
+        method,
+        reference,
+        voucherDate,
+      });
       const nextDebt = res.data?.customer?.debtAmount ?? res.data?.customer?.outstanding;
       if (payFull || nextDebt === 0) {
         toast.success("Debtor marked as fully paid!");
@@ -138,6 +146,7 @@ export default function CustomerDetailPage() {
       }
       setAmount("");
       setReference("");
+      setVoucherDate(todayISO());
       load();
     } catch (err: unknown) {
       const e = err as { response?: { data?: { message?: string } } };
@@ -287,6 +296,9 @@ export default function CustomerDetailPage() {
                   ]} />
                 </FormField>
               </FormGrid>
+              <FormField label="Receipt Date" required>
+                <DateInput value={voucherDate} onChange={setVoucherDate} className="input-field" required />
+              </FormField>
               <FormField label="Reference / Notes">
                 <input className="input-field" value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Optional" />
               </FormField>

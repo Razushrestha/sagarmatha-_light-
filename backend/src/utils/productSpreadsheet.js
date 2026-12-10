@@ -35,7 +35,9 @@ const HEADER_ALIASES = {
   sellingPrice: ['selling price', 'selling', 'price', 'sale price', 'mrp', 'unit price', 'rate'],
   wholesalePrice: ['wholesale price', 'wholesale'],
   minStock: ['min stock', 'minimum stock', 'reorder'],
-  currentStock: ['stock', 'current stock', 'qty', 'quantity', 'opening stock'],
+  currentStock: ['stock', 'current stock', 'qty', 'quantity', 'opening stock', 'purchased qty', 'bill qty'],
+  invoiceNo: ['invoice no', 'invoice number', 'invoice', 'bill no', 'bill number', 'supplier invoice', 'supplier inv', 'po number', 'po no'],
+  billDate: ['bill date', 'invoice date', 'purchase date', 'date', 'voucher date'],
   status: ['status', 'active'],
   model: ['model'],
   description: ['description', 'notes'],
@@ -84,6 +86,19 @@ function cellText(value) {
   if (value.text != null) return String(value.text).trim();
   if (value.result != null) return cellText(value.result);
   if (value.hyperlink && value.text) return String(value.text).trim();
+  return '';
+}
+
+function parseBillDate(value) {
+  const t = String(value || '').trim();
+  if (!t) return '';
+  const iso = t.match(/(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  const dmy = t.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})$/);
+  if (dmy) {
+    const year = dmy[3].length === 2 ? `20${dmy[3]}` : dmy[3];
+    return `${year}-${String(dmy[2]).padStart(2, '0')}-${String(dmy[1]).padStart(2, '0')}`;
+  }
   return '';
 }
 
@@ -401,6 +416,7 @@ async function importRows(rawRows, options = {}) {
   let updated = 0;
   let skipped = 0;
   let categoriesCreated = 0;
+  const purchaseLines = [];
   const errors = [];
   const nameCache = new Map();
   const categoryLinks = new Map();
@@ -458,7 +474,8 @@ async function importRows(rawRows, options = {}) {
       if (has('purchasePrice')) payload.purchasePrice = toNumber(get('purchasePrice'), 0);
       if (has('wholesalePrice') && get('wholesalePrice') !== '') payload.wholesalePrice = toNumber(get('wholesalePrice'));
       if (has('minStock')) payload.minStock = toNumber(get('minStock'), 5);
-      if (has('currentStock')) payload.currentStock = toNumber(get('currentStock'), 0);
+      const billedQty = has('currentStock') ? toNumber(get('currentStock'), 0) : 0;
+      if (has('currentStock') && !supplierId) payload.currentStock = billedQty;
       if (has('status')) payload.isActive = isActiveStatus(get('status'));
       if (has('model')) payload.model = get('model') || undefined;
       if (has('description')) payload.description = get('description') || undefined;
@@ -473,7 +490,8 @@ async function importRows(rawRows, options = {}) {
         const previousCategory = existing.category;
         Object.assign(existing, payload);
         // Keep existing inventory unless the file includes a Stock column.
-        if (!has('currentStock')) existing.currentStock = previousStock;
+        // Supplier CSV stock is billed qty (applied via the purchase bill), not a stock overwrite.
+        if (!has('currentStock') || supplierId) existing.currentStock = previousStock;
         if (!payload.category) existing.category = previousCategory;
         saved = await existing.save();
         updated += 1;
@@ -481,6 +499,19 @@ async function importRows(rawRows, options = {}) {
         if (!has('currentStock')) payload.currentStock = 0;
         saved = await Product.create(payload);
         created += 1;
+      }
+      if (supplierId && saved?._id && billedQty > 0) {
+        const unitPrice = has('purchasePrice')
+          ? toNumber(get('purchasePrice'), saved.purchasePrice || sellingPrice)
+          : (Number(saved.purchasePrice) || sellingPrice || 0);
+        purchaseLines.push({
+          product: saved._id,
+          productName: saved.name || name,
+          quantity: billedQty,
+          unitPrice,
+          invoiceNo: has('invoiceNo') ? get('invoiceNo') : '',
+          billDate: has('billDate') ? parseBillDate(get('billDate')) : '',
+        });
       }
       const linkedCategory = saved?.category || payload.category;
       if (linkedCategory && saved?._id) {
@@ -503,7 +534,7 @@ async function importRows(rawRows, options = {}) {
     )
   )));
 
-  return { created, updated, skipped, errors, categoriesCreated };
+  return { created, updated, skipped, errors, categoriesCreated, purchaseLines, warehouseId };
 }
 
 module.exports = {

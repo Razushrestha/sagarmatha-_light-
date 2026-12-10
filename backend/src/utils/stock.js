@@ -5,8 +5,15 @@ const { getTenantId } = require('./tenantContext');
 const { applyLots } = require('../services/lotService');
 const mongoose = require('mongoose');
 
+function asProductId(id) {
+  if (!id) return null;
+  if (typeof id === 'object') return asProductId(id._id || id.id);
+  return id;
+}
+
 function tenantFilter(id) {
-  const filter = { _id: id };
+  const productId = asProductId(id);
+  const filter = { _id: productId };
   const tid = getTenantId();
   if (tid && mongoose.Types.ObjectId.isValid(tid)) {
     filter.tenantId = new mongoose.Types.ObjectId(tid);
@@ -32,6 +39,9 @@ async function changeStock({
 }) {
   const qty = Number(delta) || 0;
   const filter = tenantFilter(productId);
+  if (!filter._id) {
+    throw new Error(`Product not found: ${productName || productId}`);
+  }
   if (qty < 0) {
     filter.currentStock = { $gte: Math.abs(qty) };
   }

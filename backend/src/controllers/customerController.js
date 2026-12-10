@@ -9,6 +9,12 @@ const {
 } = require('../utils/salePayments');
 const { scoped, scopedMatch, parsePaging, mustBelongToShop } = require('../utils/tenantQuery');
 const { invalidateShopCache } = require('../utils/cache');
+const { startOfKathmanduDay } = require('../utils/businessDates');
+
+function paymentVoucherDate(raw) {
+  const ymd = String(raw || '').slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(ymd) ? startOfKathmanduDay(ymd) : new Date();
+}
 
 function mapDebtor(customer) {
   const doc = customer.toObject ? customer.toObject() : customer;
@@ -243,7 +249,7 @@ function applyCashToSale(sale, method, amount, reference) {
 
 exports.receivePayment = async (req, res) => {
   try {
-    const { amount, method, reference, saleId, notes } = req.body;
+    const { amount, method, reference, saleId, notes, voucherDate } = req.body;
     const customer = await Customer.findById(req.params.id);
     if (!customer) return res.status(404).json({ success: false, message: 'Customer not found.' });
     const payAmount = Math.round((Number(amount) || 0) * 100) / 100;
@@ -254,6 +260,7 @@ exports.receivePayment = async (req, res) => {
     const fresh = await Customer.findById(customer._id);
     const netDebt = Math.max(0, Number(fresh?.outstanding) || 0);
 
+    const paidAt = paymentVoucherDate(voucherDate);
     const payment = await CustomerPayment.create({
       customer: customer._id,
       sale: saleId || undefined,
@@ -262,6 +269,7 @@ exports.receivePayment = async (req, res) => {
       method: method || 'cash',
       reference,
       notes,
+      voucherDate: paidAt,
       createdBy: req.user._id,
     });
 
@@ -341,6 +349,7 @@ exports.refundCredit = async (req, res) => {
       method,
       reference,
       notes,
+      voucherDate: paymentVoucherDate(req.body.voucherDate),
       createdBy: req.user._id,
     });
 

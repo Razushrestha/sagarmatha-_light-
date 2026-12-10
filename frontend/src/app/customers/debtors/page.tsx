@@ -9,6 +9,8 @@ import { FormField, SelectField } from "@/components/ui/FormField";
 import { FormGrid, FormActions } from "@/components/ui/FormLayout";
 import { customerAPI } from "@/lib/api";
 import { formatCurrency } from "@/lib/utils";
+import DateInput from "@/components/ui/DateInput";
+import { todayISO } from "@/lib/nepaliDate";
 import WhatsAppLedgerButton from "@/components/customers/WhatsAppLedgerButton";
 import { CreditCard, AlertCircle, Settings } from "lucide-react";
 import toast from "react-hot-toast";
@@ -35,6 +37,7 @@ export default function DebtorsPage() {
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState("cash");
   const [reference, setReference] = useState("");
+  const [voucherDate, setVoucherDate] = useState(todayISO());
   const [saving, setSaving] = useState(false);
 
   const load = () => customerAPI.getDebtors()
@@ -59,6 +62,7 @@ export default function DebtorsPage() {
     setAmount(full ? String(debtOf(d)) : "");
     setMethod("cash");
     setReference("");
+    setVoucherDate(todayISO());
     setShowPay(true);
   };
 
@@ -69,7 +73,12 @@ export default function DebtorsPage() {
     if (!(payAmount > 0)) return toast.error("Enter a valid amount");
     setSaving(true);
     try {
-      const res = await customerAPI.receivePayment(selected._id, { amount: payAmount, method, reference });
+      const res = await customerAPI.receivePayment(selected._id, {
+        amount: payAmount,
+        method,
+        reference,
+        voucherDate,
+      });
       const nextDebt = res.data?.customer?.debtAmount ?? res.data?.customer?.outstanding;
       const nextCredit = res.data?.customer?.creditAmount ?? res.data?.customer?.creditBalance;
       if (typeof nextDebt === "number") {
@@ -194,6 +203,9 @@ export default function DebtorsPage() {
               ]} />
             </FormField>
           </FormGrid>
+          <FormField label="Receipt Date" required>
+            <DateInput value={voucherDate} onChange={setVoucherDate} className="input-field" required />
+          </FormField>
           <FormField label="Reference / Notes">
             <input className="input-field" value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Transaction ID, cheque no." />
           </FormField>

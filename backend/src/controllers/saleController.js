@@ -27,10 +27,16 @@ function saleWasPosted(sale) {
   return ['invoice', 'estimate'].includes(sale.type) && sale.status === 'completed' && !sale.isHeld;
 }
 
+function unitLabel(unit) {
+  if (!unit) return '';
+  if (typeof unit === 'string') return unit;
+  return unit.shortName || unit.name || '';
+}
+
 async function stampTintedItems(items) {
   if (!Array.isArray(items) || !items.length) return items;
   const ids = items.map((item) => item.product).filter(Boolean);
-  const products = await Product.find({ _id: { $in: ids } }).select('attrs').lean();
+  const products = await Product.find({ _id: { $in: ids } }).populate('unit', 'name shortName').select('attrs unit').lean();
   const byId = new Map(products.map((row) => [String(row._id), row]));
   return items.map((item) => {
     const product = byId.get(String(item.product));
@@ -39,6 +45,7 @@ async function stampTintedItems(items) {
       ...item,
       tinted: mark,
       shadeCode: mark ? (product.attrs.shadeCode || item.shadeCode) : item.shadeCode,
+      unit: item.unit || unitLabel(product?.unit) || 'Pcs',
     };
   });
 }
@@ -204,10 +211,16 @@ exports.getSale = async (req, res) => {
   try {
     const sale = await Sale.findOne(scoped(req, { _id: req.params.id }))
       .populate('customer')
-      .populate('items.product')
+      .populate({ path: 'items.product', populate: { path: 'unit', select: 'name shortName' } })
       .populate('createdBy', 'name')
       .lean();
     mustBelongToShop(sale, req, 'Sale not found.');
+    if (sale?.items?.length) {
+      sale.items = sale.items.map((item) => ({
+        ...item,
+        unit: item.unit || unitLabel(item.product?.unit) || 'Pcs',
+      }));
+    }
     res.json({ success: true, data: sale });
   } catch (error) {
     res.status(error.statusCode || 500).json({ success: false, message: error.message });
@@ -720,6 +733,8 @@ async function persistSaleReturn({ groups, refundMethod, reason, warehouse, user
   for (const customerId of customerIds) {
     await reconcileCustomerOutstanding(Customer, Sale, CustomerPayment, customerId);
   }
+
+  await invalidateShopCache(['dashboard', 'products', 'reports']);
 
   return SaleReturn.findById(saleReturn._id)
     .populate('originalSale', 'invoiceNumber status returnedTotal amountPaid amountDue customerName customerPhone isVatBill')

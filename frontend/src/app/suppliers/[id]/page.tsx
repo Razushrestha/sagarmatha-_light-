@@ -192,13 +192,19 @@ export default function SupplierDetailPage() {
     setImportingProducts(true);
     try {
       const res = await productAPI.importFile(file, { supplierId: id });
-      const { created, updated, errors, categoriesCreated } = res.data.data || {};
+      const { created, updated, errors, categoriesCreated, purchasesCreated, purchases } = res.data.data || {};
       if ((created || 0) + (updated || 0) > 0) {
+        const billBit = purchasesCreated
+          ? ` · ${purchasesCreated} purchase bill${purchasesCreated === 1 ? "" : "s"} created` +
+            (purchases?.[0]?.invoiceNumber ? ` (${purchases.map((p: { invoiceNumber: string }) => p.invoiceNumber).join(", ")})` : "")
+          : " · no purchase bill (add a Qty/Stock column)";
         toast.success(
           `Products added to inventory: ${created || 0} new, ${updated || 0} updated` +
-            (categoriesCreated ? ` · ${categoriesCreated} categor${categoriesCreated === 1 ? "y" : "ies"} added` : "")
+            (categoriesCreated ? ` · ${categoriesCreated} categor${categoriesCreated === 1 ? "y" : "ies"} added` : "") +
+            billBit
         );
         productAPI.getAll().then((r) => setProducts(r.data.data)).catch(() => {});
+        loadData();
       }
       if (errors?.length) {
         const first = errors[0];
@@ -563,7 +569,7 @@ export default function SupplierDetailPage() {
               disabled={importingProducts}
               onClick={() => productFileRef.current?.click()}
               className="btn-secondary flex items-center gap-2"
-              title="Upload CSV or Excel — products go straight into inventory"
+              title="Upload CSV or Excel — products go into inventory and a purchase bill is created for this supplier"
             >
               <Upload className="w-4 h-4" /> {importingProducts ? "Uploading..." : "Bulk Upload Products"}
             </button>

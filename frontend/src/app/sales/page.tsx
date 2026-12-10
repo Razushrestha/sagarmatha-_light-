@@ -10,6 +10,7 @@ import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import { FileText, Printer, RotateCcw, RefreshCw, Search, Pencil, Trash2 } from "lucide-react";
 import toast from "react-hot-toast";
 import Modal from "@/components/ui/Modal";
+import ActionMenu from "@/components/ui/ActionMenu";
 import SaleEditForm, { SaleEditPayload, SaleForEdit } from "@/components/sales/SaleEditForm";
 
 interface Sale {
@@ -178,7 +179,7 @@ export default function SalesPage() {
               <th className="table-header">Due</th>
               <th className="table-header">Status</th>
               <th className="table-header">Date</th>
-              <th className="table-header">Actions</th>
+              <th className="table-header text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-brand-50">
@@ -218,35 +219,34 @@ export default function SalesPage() {
                   </td>
                   <td className="table-cell text-gray-500">{formatDateTime(sale.createdAt)}</td>
                   <td className="table-cell text-right">
-                    <div className="inline-flex items-center justify-end gap-1 flex-wrap">
-                      <Link
-                        href={`/sales/${sale._id}/print`}
-                        className="btn-secondary text-xs py-1 px-2 inline-flex items-center gap-1"
-                      >
-                        <Printer className="w-3.5 h-3.5" /> Print
-                      </Link>
-                      {canMutate(sale) && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => openEdit(sale._id)}
-                            className="btn-secondary text-xs py-1 px-2 inline-flex items-center gap-1"
-                          >
-                            <Pencil className="w-3.5 h-3.5" /> Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDelete(sale)}
-                            className="btn-secondary text-xs py-1 px-2 inline-flex items-center gap-1 text-red-700 border-red-200 hover:bg-red-50"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" /> Delete
-                          </button>
-                          <Link href="/sales/returns" className="btn-secondary text-xs py-1 px-2 inline-flex items-center gap-1">
-                            <RotateCcw className="w-3.5 h-3.5" /> Return
-                          </Link>
-                        </>
-                      )}
-                    </div>
+                    <ActionMenu
+                      items={[
+                        {
+                          label: "Print",
+                          href: `/sales/${sale._id}/print`,
+                          icon: <Printer className="w-3.5 h-3.5" />,
+                        },
+                        {
+                          label: "Edit",
+                          onClick: () => openEdit(sale._id),
+                          icon: <Pencil className="w-3.5 h-3.5" />,
+                          hidden: !canMutate(sale),
+                        },
+                        {
+                          label: "Return",
+                          href: "/sales/returns",
+                          icon: <RotateCcw className="w-3.5 h-3.5" />,
+                          hidden: !canMutate(sale),
+                        },
+                        {
+                          label: "Delete",
+                          onClick: () => handleDelete(sale),
+                          icon: <Trash2 className="w-3.5 h-3.5" />,
+                          danger: true,
+                          hidden: !canMutate(sale),
+                        },
+                      ]}
+                    />
                   </td>
                 </tr>
                 );
