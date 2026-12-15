@@ -97,6 +97,8 @@ export default function ProductFormFields({
   units,
   warehouses,
   onUnitCreated,
+  onCategoryCreated,
+  onBrandCreated,
   checkboxId = "vatInclusive",
   sellingLabel = "Selling Price",
   stockLabel = "Opening Stock",
@@ -112,6 +114,8 @@ export default function ProductFormFields({
   units: Option[];
   warehouses: Option[];
   onUnitCreated?: (unit: Option) => void;
+  onCategoryCreated?: (category: Option) => void;
+  onBrandCreated?: (brand: Option) => void;
   checkboxId?: string;
   sellingLabel?: string;
   stockLabel?: string;
@@ -127,11 +131,46 @@ export default function ProductFormFields({
   const [unitName, setUnitName] = useState("");
   const [unitShort, setUnitShort] = useState("");
   const [savingUnit, setSavingUnit] = useState(false);
+  const [quickAdd, setQuickAdd] = useState<null | "category" | "brand">(null);
+  const [quickName, setQuickName] = useState("");
+  const [savingQuick, setSavingQuick] = useState(false);
 
   const openAddUnit = () => {
     setUnitName("");
     setUnitShort("");
     setAddUnitOpen(true);
+  };
+
+  const openQuickAdd = (kind: "category" | "brand") => {
+    setQuickName("");
+    setQuickAdd(kind);
+  };
+
+  const saveQuickAdd = async () => {
+    const name = quickName.trim();
+    if (!name) return toast.error(quickAdd === "brand" ? "Brand name is required" : "Category name is required");
+    setSavingQuick(true);
+    try {
+      if (quickAdd === "brand") {
+        const res = await miscAPI.createBrand({ name });
+        const created = res.data.data as Option;
+        onBrandCreated?.(created);
+        update("brand", created._id);
+        toast.success("Brand added");
+      } else {
+        const res = await miscAPI.createCategory({ name });
+        const created = res.data.data as Option;
+        onCategoryCreated?.(created);
+        update("category", created._id);
+        toast.success("Category added");
+      }
+      setQuickAdd(null);
+    } catch (err: unknown) {
+      const error = err as { response?: { data?: { message?: string } } };
+      toast.error(error.response?.data?.message || (quickAdd === "brand" ? "Failed to add brand" : "Failed to add category"));
+    } finally {
+      setSavingQuick(false);
+    }
   };
 
   const saveUnit = async () => {
@@ -177,12 +216,36 @@ export default function ProductFormFields({
               <input className="input-field" value={form.model} onChange={(e) => update("model", e.target.value)} />
             </FormField>
             <FormField label="Category">
-              <SelectField value={form.category} onChange={(v) => update("category", v)} placeholder="Select category"
-                options={categories.map((c) => ({ value: c._id, label: c.name }))} />
+              <div className="flex gap-2">
+                <div className="min-w-0 flex-1">
+                  <SelectField value={form.category} onChange={(v) => update("category", v)} placeholder="Select category"
+                    options={categories.map((c) => ({ value: c._id, label: c.name }))} />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openQuickAdd("category")}
+                  className="btn-secondary shrink-0 px-3 whitespace-nowrap"
+                  title="Add category"
+                >
+                  + Add
+                </button>
+              </div>
             </FormField>
             <FormField label="Brand">
-              <SelectField value={form.brand} onChange={(v) => update("brand", v)} placeholder="Select brand"
-                options={brands.map((b) => ({ value: b._id, label: b.name }))} />
+              <div className="flex gap-2">
+                <div className="min-w-0 flex-1">
+                  <SelectField value={form.brand} onChange={(v) => update("brand", v)} placeholder="Select brand"
+                    options={brands.map((b) => ({ value: b._id, label: b.name }))} />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openQuickAdd("brand")}
+                  className="btn-secondary shrink-0 px-3 whitespace-nowrap"
+                  title="Add brand"
+                >
+                  + Add
+                </button>
+              </div>
             </FormField>
           </FormGrid>
         </FormSection>
@@ -250,6 +313,37 @@ export default function ProductFormFields({
             </FormField>
           </FormGrid>
         </FormSection>
+
+        <Modal
+          open={quickAdd != null}
+          onClose={() => setQuickAdd(null)}
+          title={quickAdd === "brand" ? "Add brand" : "Add category"}
+          size="sm"
+        >
+          <div className="space-y-4">
+            <FormField label={quickAdd === "brand" ? "Brand name" : "Category name"} required>
+              <input
+                className="input-field"
+                value={quickName}
+                onChange={(e) => setQuickName(e.target.value)}
+                placeholder={quickAdd === "brand" ? "e.g. Havells, Finolex" : "e.g. Sockets, Wires"}
+                autoFocus
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void saveQuickAdd();
+                  }
+                }}
+              />
+            </FormField>
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" className="btn-secondary" onClick={() => setQuickAdd(null)}>Cancel</button>
+              <button type="button" className="btn-primary" disabled={savingQuick} onClick={() => void saveQuickAdd()}>
+                {savingQuick ? "Saving..." : quickAdd === "brand" ? "Add brand" : "Add category"}
+              </button>
+            </div>
+          </div>
+        </Modal>
 
         <Modal open={addUnitOpen} onClose={() => setAddUnitOpen(false)} title="Add unit" size="sm">
           <div className="space-y-4">

@@ -63,7 +63,16 @@ export default function ProductQuickCreate({
     setLoading(true);
     try {
       const res = await productAPI.create(productPayload(form, images));
-      toast.success("Product added to inventory");
+      if (res.data.merged) {
+        const added = Number(res.data.addedQuantity) || 0;
+        toast.success(
+          added
+            ? `"${form.name.trim()}" is already in inventory. Added ${added} to stock.`
+            : `"${form.name.trim()}" is already in inventory. No new item created.`
+        );
+      } else {
+        toast.success("Product added to inventory");
+      }
       onCreated(res.data.data);
       setForm({ ...emptyProductForm, warehouse: defaultWarehouse });
       setImages([]);
@@ -92,6 +101,8 @@ export default function ProductQuickCreate({
         units={units}
         warehouses={warehouses}
         onUnitCreated={(unit) => setUnits((prev) => (prev.some((u) => u._id === unit._id) ? prev : [...prev, unit]))}
+        onCategoryCreated={(category) => setCategories((prev) => (prev.some((c) => c._id === category._id) ? prev : [...prev, category]))}
+        onBrandCreated={(brand) => setBrands((prev) => (prev.some((b) => b._id === brand._id) ? prev : [...prev, brand]))}
         checkboxId="purchase-new-vatInclusive"
       />
       <div className="flex justify-end gap-2 mt-4">

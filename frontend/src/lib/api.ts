@@ -58,6 +58,8 @@ export const productAPI = {
   create: (data: object) => api.post("/products", data),
   update: (id: string, data: object) => api.put(`/products/${id}`, data),
   delete: (id: string) => api.delete(`/products/${id}`),
+  bulkDelete: (data: { ids?: string[]; all?: boolean; search?: string }) =>
+    api.post("/products/bulk-delete", data),
   uploadImage: (file: File) => {
     const formData = new FormData();
     formData.append("image", file);

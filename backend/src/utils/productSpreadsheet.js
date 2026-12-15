@@ -4,6 +4,7 @@ const Brand = require('../models/Brand');
 const Product = require('../models/Product');
 const { Unit } = require('../models/Unit');
 const { getDefaultWarehouseId } = require('./warehouse');
+const { escapeRegex, nameMatchRegex, addStock } = require('./productName');
 
 const HEADERS = [
   { key: 'name', label: 'Name' },
@@ -11,6 +12,7 @@ const HEADERS = [
   { key: 'barcode', label: 'Barcode' },
   { key: 'category', label: 'Category' },
   { key: 'brand', label: 'Brand' },
+  { key: 'unit', label: 'Unit' },
   { key: 'purchasePrice', label: 'Purchase Price' },
   { key: 'sellingPrice', label: 'Selling Price' },
   { key: 'wholesalePrice', label: 'Wholesale Price' },
@@ -31,6 +33,7 @@ const HEADER_ALIASES = {
   ],
   subcategory: ['subcategory', 'sub category', 'sub-category', 'sub group'],
   brand: ['brand', 'brand name', 'manufacturer'],
+  unit: ['unit', 'uom', 'uom name', 'unit name', 'measure', 'packing unit'],
   purchasePrice: ['purchase price', 'purchase', 'cost', 'cost price', 'buying price'],
   sellingPrice: ['selling price', 'selling', 'price', 'sale price', 'mrp', 'unit price', 'rate'],
   wholesalePrice: ['wholesale price', 'wholesale'],
@@ -42,10 +45,6 @@ const HEADER_ALIASES = {
   model: ['model'],
   description: ['description', 'notes'],
 };
-
-function escapeRegex(value) {
-  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
 
 function normalizeHeader(value) {
   return String(value || '')
@@ -69,7 +68,12 @@ function mapHeaders(headerRow) {
     const label = normalizeHeader(cell);
     if (!label) return;
     for (const [key, aliases] of Object.entries(HEADER_ALIASES)) {
-      if (map[key] == null && headerMatches(label, aliases)) map[key] = index;
+      if (map[key] != null) continue;
+      if (key === 'unit') {
+        if (aliases.includes(label)) map[key] = index;
+        continue;
+      }
+      if (headerMatches(label, aliases)) map[key] = index;
     }
   });
   return map;
@@ -126,6 +130,18 @@ function generateSku(name) {
   return `${base}-${Date.now().toString(36).slice(-5)}`.slice(0, 30);
 }
 
+async function findExistingProduct({ skuFromFile, name }) {
+  if (skuFromFile) {
+    const bySku = await Product.findOne({ sku: new RegExp(`^${escapeRegex(skuFromFile)}$`, 'i') });
+    if (bySku) return { existing: bySku, matchedBy: 'sku' };
+  }
+  const nameRe = nameMatchRegex(name);
+  if (!nameRe) return { existing: null, matchedBy: null };
+  const byName = await Product.findOne({ name: nameRe }).sort({ isActive: -1, updatedAt: -1 });
+  if (byName) return { existing: byName, matchedBy: 'name' };
+  return { existing: null, matchedBy: null };
+}
+
 function normalizeCatKey(value) {
   return String(value || '')
     .toLowerCase()
@@ -156,6 +172,80 @@ function inferCategoryFromProductName(name) {
     if (rule.re.test(text)) return rule.name;
   }
   return '';
+}
+
+function normalizeUnitKey(value) {
+  return String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+}
+
+const UNIT_CANONICAL = {
+  piece: 'piece', pcs: 'piece', pc: 'piece', nos: 'piece', no: 'piece', each: 'piece', ea: 'piece',
+  box: 'box', boxes: 'box',
+  meter: 'meter', metre: 'meter', mtr: 'meter', m: 'meter', meters: 'meter', metres: 'meter',
+  feet: 'feet', foot: 'feet', ft: 'feet',
+  roll: 'roll',
+  coil: 'coil',
+  set: 'set',
+  pair: 'pair',
+  kilogram: 'kilogram', kilo: 'kilogram', kg: 'kilogram', kgs: 'kilogram',
+  gram: 'gram', g: 'gram', gms: 'gram',
+  litre: 'litre', liter: 'litre', ltr: 'litre', l: 'litre',
+  millilitre: 'millilitre', milliliter: 'millilitre', ml: 'millilitre',
+  packet: 'packet', pkt: 'packet', pack: 'pack',
+  bottle: 'bottle', btl: 'bottle',
+  can: 'can',
+  dozen: 'dozen', dzn: 'dozen', doz: 'dozen',
+  bag: 'bag',
+  sheet: 'sheet',
+  tin: 'tin',
+};
+
+function unitCanonical(value) {
+  const key = normalizeUnitKey(value);
+  return UNIT_CANONICAL[key] || key;
+}
+
+function titleUnit(name) {
+  const trimmed = String(name || '').replace(/\s+/g, ' ').trim();
+  if (!trimmed) return '';
+  if (/^[A-Z0-9.]+$/.test(trimmed) && trimmed.length <= 6) return trimmed;
+  return trimmed.replace(/\b([a-z])/g, (m) => m.toUpperCase());
+}
+
+async function resolveUnit(raw, cache, existingUnits) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return undefined;
+  const cacheKey = `Unit:${trimmed.toLowerCase()}`;
+  if (cache.has(cacheKey)) return cache.get(cacheKey);
+
+  const wanted = unitCanonical(trimmed);
+  const found = existingUnits.find((u) => {
+    const nameKey = unitCanonical(u.name);
+    const shortKey = unitCanonical(u.shortName);
+    return nameKey === wanted || shortKey === wanted || normalizeUnitKey(u.name) === normalizeUnitKey(trimmed) || normalizeUnitKey(u.shortName) === normalizeUnitKey(trimmed);
+  });
+  if (found) {
+    cache.set(cacheKey, found._id);
+    return found._id;
+  }
+
+  const created = await Unit.create({
+    name: titleUnit(trimmed),
+    shortName: trimmed.slice(0, 8),
+    isActive: true,
+  });
+  existingUnits.push({ _id: created._id, name: created.name, shortName: created.shortName });
+  cache.set(cacheKey, created._id);
+  return created._id;
+}
+
+function defaultPieceUnitId(existingUnits) {
+  const pcs = existingUnits.find((u) => unitCanonical(u.name) === 'piece' || unitCanonical(u.shortName) === 'piece');
+  if (pcs) return pcs._id;
+  return existingUnits[0]?._id;
 }
 
 function titleCategory(name) {
@@ -239,6 +329,7 @@ function productToRow(product) {
     barcode: product.barcode || '',
     category: product.category?.name || '',
     brand: product.brand?.name || '',
+    unit: product.unit?.shortName || product.unit?.name || '',
     purchasePrice: product.purchasePrice ?? 0,
     sellingPrice: product.sellingPrice ?? 0,
     wholesalePrice: product.wholesalePrice ?? '',
@@ -254,6 +345,7 @@ async function getExportRows() {
   const products = await Product.find()
     .populate('category', 'name')
     .populate('brand', 'name')
+    .populate('unit', 'name shortName')
     .select('-priceHistory -images')
     .sort({ name: 1 })
     .lean();
@@ -421,13 +513,10 @@ async function importRows(rawRows, options = {}) {
   const nameCache = new Map();
   const categoryLinks = new Map();
   const existingCategories = await Category.find({ isActive: { $ne: false } }).select('_id name').lean();
+  const existingUnits = await Unit.find({ isActive: { $ne: false } }).select('_id name shortName').lean();
   const warehouseId = options.warehouseId || await getDefaultWarehouseId();
   const supplierId = options.supplierId || undefined;
-  let defaultUnitId = options.unitId || undefined;
-  if (!defaultUnitId) {
-    const unit = await Unit.findOne({ isActive: true }).sort({ name: 1 }).select('_id').lean();
-    defaultUnitId = unit?._id;
-  }
+  const defaultUnitId = options.unitId || defaultPieceUnitId(existingUnits);
 
   for (let i = headerIndex + 1; i < rawRows.length; i += 1) {
     const raw = rawRows[i];
@@ -436,27 +525,76 @@ async function importRows(rawRows, options = {}) {
     const has = (key) => headerMap[key] != null;
 
     let name = get('name');
-    let sku = get('sku');
+    const skuFromFile = String(get('sku') || '').trim();
+    let sku = skuFromFile;
     let sellingPrice = toNumber(get('sellingPrice'), NaN);
     if (!Number.isFinite(sellingPrice) && has('purchasePrice')) {
       sellingPrice = toNumber(get('purchasePrice'), NaN);
     }
 
-    if (!name && !sku) {
+    if (!name && !skuFromFile) {
       skipped += 1;
       continue;
     }
     if (!name) {
-      errors.push({ row: rowNumber, sku, message: 'Name is required.' });
-      continue;
-    }
-    if (!sku) sku = generateSku(`${name}-${rowNumber}`);
-    if (!Number.isFinite(sellingPrice) || sellingPrice < 0) {
-      errors.push({ row: rowNumber, sku, message: 'A valid Selling Price is required.' });
+      errors.push({ row: rowNumber, sku: skuFromFile, message: 'Name is required.' });
       continue;
     }
 
     try {
+      const { existing, matchedBy } = await findExistingProduct({ skuFromFile, name });
+      const billedQty = has('currentStock') ? toNumber(get('currentStock'), 0) : 0;
+      const unitId = has('unit')
+        ? await resolveUnit(get('unit'), nameCache, existingUnits)
+        : undefined;
+
+      // Same product name already in inventory: never create a second row; only apply stock.
+      if (existing && matchedBy === 'name') {
+        let changed = false;
+        if (has('currentStock') && !supplierId) {
+          existing.currentStock = addStock(existing.currentStock, billedQty);
+          changed = true;
+        }
+        if (unitId) {
+          existing.unit = unitId;
+          changed = true;
+        }
+        if (changed) {
+          await existing.save();
+          updated += 1;
+        } else if (supplierId && billedQty > 0) {
+          updated += 1;
+        } else {
+          skipped += 1;
+        }
+        if (supplierId && existing._id && billedQty > 0) {
+          const unitPrice = has('purchasePrice')
+            ? toNumber(get('purchasePrice'), existing.purchasePrice || sellingPrice)
+            : (Number(existing.purchasePrice) || (Number.isFinite(sellingPrice) ? sellingPrice : 0) || 0);
+          purchaseLines.push({
+            product: existing._id,
+            productName: existing.name || name,
+            quantity: billedQty,
+            unitPrice,
+            invoiceNo: has('invoiceNo') ? get('invoiceNo') : '',
+            billDate: has('billDate') ? parseBillDate(get('billDate')) : '',
+          });
+        }
+        const linkedCategory = existing.category;
+        if (linkedCategory && existing._id) {
+          const key = String(linkedCategory);
+          if (!categoryLinks.has(key)) categoryLinks.set(key, []);
+          categoryLinks.get(key).push(existing._id);
+        }
+        continue;
+      }
+
+      if (!sku) sku = generateSku(`${name}-${rowNumber}`);
+      if (!Number.isFinite(sellingPrice) || sellingPrice < 0) {
+        errors.push({ row: rowNumber, sku, message: 'A valid Selling Price is required.' });
+        continue;
+      }
+
       const payload = { name, sku, sellingPrice };
       if (has('barcode')) payload.barcode = get('barcode') || undefined;
       const brandName = has('brand') ? get('brand') : '';
@@ -474,16 +612,15 @@ async function importRows(rawRows, options = {}) {
       if (has('purchasePrice')) payload.purchasePrice = toNumber(get('purchasePrice'), 0);
       if (has('wholesalePrice') && get('wholesalePrice') !== '') payload.wholesalePrice = toNumber(get('wholesalePrice'));
       if (has('minStock')) payload.minStock = toNumber(get('minStock'), 5);
-      const billedQty = has('currentStock') ? toNumber(get('currentStock'), 0) : 0;
       if (has('currentStock') && !supplierId) payload.currentStock = billedQty;
       if (has('status')) payload.isActive = isActiveStatus(get('status'));
       if (has('model')) payload.model = get('model') || undefined;
       if (has('description')) payload.description = get('description') || undefined;
       if (warehouseId) payload.warehouse = warehouseId;
       if (supplierId) payload.supplier = supplierId;
-      if (defaultUnitId) payload.unit = defaultUnitId;
+      if (unitId) payload.unit = unitId;
+      else if (!existing && defaultUnitId) payload.unit = defaultUnitId;
 
-      const existing = await Product.findOne({ sku: new RegExp(`^${escapeRegex(sku)}$`, 'i') });
       let saved;
       if (existing) {
         const previousStock = existing.currentStock;

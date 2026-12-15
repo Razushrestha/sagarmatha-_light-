@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Product = require('../models/Product');
 const { assertStorageLimit } = require('../services/planService');
 const Brand = require('../models/Brand');
@@ -14,31 +15,40 @@ const { scoped, parsePaging, mustBelongToShop } = require('../utils/tenantQuery'
 const { createPurchasesFromImport } = require('../utils/importPurchases');
 const Supplier = require('../models/Supplier');
 const { compressProductImage, unlinkQuiet } = require('../utils/imageCompress');
+const { findProductByName, addStock } = require('../utils/productName');
 const path = require('path');
+
+const MAX_BULK_IDS = 500;
+
+async function buildProductListQuery(req, source = req.query) {
+  const { search, category, brand, lowStock, pos } = source || {};
+  const query = scoped(req, { isActive: true });
+
+  if (search) {
+    const matchingBrands = await Brand.find(scoped(req, { name: { $regex: search, $options: 'i' } })).select('_id').lean();
+    query.$or = [
+      { name: { $regex: search, $options: 'i' } },
+      { sku: { $regex: search, $options: 'i' } },
+      { barcode: { $regex: search, $options: 'i' } },
+      { brand: { $in: matchingBrands.map((b) => b._id) } },
+    ];
+  }
+  if (category) query.category = category;
+  if (brand) query.brand = brand;
+  if (pos === '1' || pos === true) {
+    query['attrs.role'] = { $nin: ['colorant', 'ingredient'] };
+  }
+  if (lowStock === 'true' || lowStock === true) {
+    query.$expr = { $lte: ['$currentStock', '$minStock'] };
+  }
+  return query;
+}
 
 exports.getProducts = async (req, res) => {
   try {
     const { search, category, brand, lowStock } = req.query;
     const { page, limit, skip } = parsePaging(req.query, { defaultLimit: 50, max: 200 });
-    const query = scoped(req, { isActive: true });
-
-    if (search) {
-      const matchingBrands = await Brand.find(scoped(req, { name: { $regex: search, $options: 'i' } })).select('_id').lean();
-      query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { sku: { $regex: search, $options: 'i' } },
-        { barcode: { $regex: search, $options: 'i' } },
-        { brand: { $in: matchingBrands.map((b) => b._id) } },
-      ];
-    }
-    if (category) query.category = category;
-    if (brand) query.brand = brand;
-    if (req.query.pos === '1') {
-      query['attrs.role'] = { $nin: ['colorant', 'ingredient'] };
-    }
-    if (lowStock === 'true') {
-      query.$expr = { $lte: ['$currentStock', '$minStock'] };
-    }
+    const query = await buildProductListQuery(req);
 
     const listKey = !search && lowStock !== 'true'
       ? tenantKey(['products', 'list', String(category || ''), String(brand || ''), String(page), String(limit), String(req.query.pos || '')])
@@ -121,6 +131,33 @@ exports.createProduct = async (req, res) => {
         body[key] = parseFloat(body[key]);
       }
     }
+
+    const addedQuantity = Number(body.currentStock);
+    const qtyToAdd = Number.isFinite(addedQuantity) ? addedQuantity : 0;
+    const existing = await findProductByName(Product, body.name);
+    if (existing) {
+      existing.currentStock = addStock(existing.currentStock, qtyToAdd);
+      if (existing.isActive === false) existing.isActive = true;
+      await existing.save();
+      await invalidateShopCache(['products', 'dashboard', 'reports']);
+      await createAuditLog(
+        req.user._id,
+        'update',
+        'product',
+        existing._id,
+        { name: existing.name, stock: existing.currentStock - qtyToAdd },
+        { name: existing.name, stock: existing.currentStock, merged: true, addedQuantity: qtyToAdd },
+        req
+      );
+      return res.json({
+        success: true,
+        merged: true,
+        addedQuantity: qtyToAdd,
+        data: existing,
+        message: `Already in inventory. Added ${qtyToAdd} to stock.`,
+      });
+    }
+
     const product = await Product.create(body);
     await invalidateShopCache(['products', 'dashboard', 'reports']);
     await createAuditLog(req.user._id, 'create', 'product', product._id, null, { name: product.name, sku: product.sku }, req);
@@ -164,6 +201,46 @@ exports.deleteProduct = async (req, res) => {
     res.json({ success: true, message: 'Product deactivated.' });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+exports.bulkDeleteProducts = async (req, res) => {
+  try {
+    const body = req.body || {};
+    let filter;
+
+    if (body.all === true) {
+      filter = await buildProductListQuery(req, {
+        search: body.search || req.query.search,
+        category: body.category || req.query.category,
+        brand: body.brand || req.query.brand,
+        lowStock: body.lowStock || req.query.lowStock,
+        pos: body.pos || req.query.pos,
+      });
+    } else {
+      const raw = Array.isArray(body.ids) ? body.ids : [];
+      const ids = [...new Set(raw.map((id) => String(id)).filter((id) => mongoose.Types.ObjectId.isValid(id)))].slice(0, MAX_BULK_IDS);
+      if (!ids.length) {
+        return res.status(400).json({ success: false, message: 'Select at least one product to delete.' });
+      }
+      filter = scoped(req, { _id: { $in: ids }, isActive: true });
+    }
+
+    const result = await Product.updateMany(filter, { $set: { isActive: false } });
+    const deleted = result.modifiedCount || result.nModified || 0;
+    await invalidateShopCache(['products', 'dashboard', 'reports']);
+    await createAuditLog(
+      req.user._id,
+      'delete',
+      'product',
+      req.user._id,
+      null,
+      { bulk: true, all: body.all === true, deleted, ids: body.all === true ? undefined : (body.ids || []).length },
+      req
+    );
+    res.json({ success: true, data: { deleted }, message: deleted ? `${deleted} product(s) removed.` : 'No matching products to remove.' });
+  } catch (error) {
+    res.status(error.statusCode || 500).json({ success: false, message: error.message });
   }
 };
 
@@ -260,6 +337,7 @@ exports.downloadImportTemplate = async (req, res) => {
       wholesalePrice: '',
       minStock: 5,
       currentStock: 100,
+      unit: 'M',
       status: 'Active',
       model: '',
       description: '',

@@ -57,7 +57,7 @@ interface ProductOption {
   sku?: string;
   purchasePrice: number;
   currentStock?: number;
-  unit?: { name?: string; symbol?: string };
+  unit?: { name?: string; symbol?: string; shortName?: string };
 }
 
 interface SupplierOption {
@@ -113,7 +113,7 @@ function safeNum(value: number | undefined | null, fallback = 0): number {
 function getProductUnit(product: ProductOption): string {
   if (!product.unit) return "Pcs";
   if (typeof product.unit === "string") return product.unit;
-  return product.unit.symbol || product.unit.name || "Pcs";
+  return product.unit.shortName || product.unit.symbol || product.unit.name || "Pcs";
 }
 
 

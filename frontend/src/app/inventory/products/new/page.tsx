@@ -45,8 +45,17 @@ export default function NewProductPage() {
     if (loading) return;
     setLoading(true);
     try {
-      await productAPI.create(productPayload(form, images));
-      toast.success("Product created successfully!");
+      const res = await productAPI.create(productPayload(form, images));
+      if (res.data.merged) {
+        const added = Number(res.data.addedQuantity) || 0;
+        toast.success(
+          added
+            ? `"${form.name.trim()}" is already in inventory. Added ${added} to stock.`
+            : `"${form.name.trim()}" is already in inventory. No new item created.`
+        );
+      } else {
+        toast.success("Product created successfully!");
+      }
       router.push("/inventory/products");
     } catch (err: unknown) {
       const error = err as { response?: { data?: { message?: string } } };
@@ -79,6 +88,8 @@ export default function NewProductPage() {
             units={units}
             warehouses={warehouses}
             onUnitCreated={(unit) => setUnits((prev) => (prev.some((u) => u._id === unit._id) ? prev : [...prev, unit]))}
+            onCategoryCreated={(category) => setCategories((prev) => (prev.some((c) => c._id === category._id) ? prev : [...prev, category]))}
+            onBrandCreated={(brand) => setBrands((prev) => (prev.some((b) => b._id === brand._id) ? prev : [...prev, brand]))}
             htmlRequired
           />
           <FormActions>

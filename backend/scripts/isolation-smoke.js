@@ -101,6 +101,15 @@ async function main() {
     const stillThere = await b.session.get(`/products/${b.seed.product._id}`);
     t.ok('B product still exists after A DELETE', stillThere.status === 200 && stillThere.data?.data?.isActive !== false);
 
+    const bulkSteal = await a.session.post('/products/bulk-delete', { ids: [b.seed.product._id] });
+    t.ok(
+      'A bulk-delete of B product changes nothing',
+      bulkSteal.status === 200 && Number(bulkSteal.data?.data?.deleted || 0) === 0,
+      `HTTP ${bulkSteal.status} deleted=${bulkSteal.data?.data?.deleted}`
+    );
+    const stillAfterBulk = await b.session.get(`/products/${b.seed.product._id}`);
+    t.ok('B product still exists after A bulk-delete', stillAfterBulk.status === 200 && stillAfterBulk.data?.data?.isActive !== false);
+
     const stolen = await a.session.post('/products', {
       name: `${a.secret}-stolen-into-B`,
       sellingPrice: 9,

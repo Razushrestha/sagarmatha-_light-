@@ -123,6 +123,8 @@ export default function EditProductPage() {
             units={units}
             warehouses={warehouses}
             onUnitCreated={(unit) => setUnits((prev) => (prev.some((u) => u._id === unit._id) ? prev : [...prev, unit]))}
+            onCategoryCreated={(category) => setCategories((prev) => (prev.some((c) => c._id === category._id) ? prev : [...prev, category]))}
+            onBrandCreated={(brand) => setBrands((prev) => (prev.some((b) => b._id === brand._id) ? prev : [...prev, brand]))}
             sellingLabel="Retail Price"
             stockLabel="Current Stock"
             showDealerPrice

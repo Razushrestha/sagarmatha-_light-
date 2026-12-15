@@ -25,6 +25,7 @@ router.post(
   productController.uploadImage
 );
 router.post('/', authorize('product:create'), productController.createProduct);
+router.post('/bulk-delete', authorize('product:delete'), productController.bulkDeleteProducts);
 router.get('/:id', authorize('product:read', 'pos:access'), productController.getProduct);
 router.put('/:id', authorize('product:edit'), productController.updateProduct);
 router.delete('/:id', authorize('product:delete'), productController.deleteProduct);
