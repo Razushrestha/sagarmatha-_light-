@@ -16,28 +16,26 @@ function formatNumber(prefix, seq, pad = 6) {
 
 async function maxSequence(Model, prefix) {
   const escaped = escapeRegex(prefix);
-  const [row] = await Model.aggregate([
-    { $match: { invoiceNumber: { $regex: `^${escaped}-\\d+$` } } },
-    {
-      $project: {
-        n: {
-          $convert: {
-            input: { $arrayElemAt: [{ $split: ['$invoiceNumber', '-'] }, -1] },
-            to: 'int',
-            onError: 0,
-            onNull: 0,
-          },
-        },
-      },
-    },
-    { $group: { _id: null, max: { $max: '$n' } } },
-  ]);
-  return Number(row?.max) || 0;
+  const rows = await Model.find({ invoiceNumber: new RegExp(`^${escaped}-`, 'i') })
+    .select('invoiceNumber')
+    .lean();
+  let max = 0;
+  for (const row of rows) {
+    const n = seqFromNumber(row.invoiceNumber);
+    if (n > max) max = n;
+  }
+  return max;
 }
 
 async function nextNumber(Model, prefix, startNum = 1, pad = 6) {
-  const max = await maxSequence(Model, prefix);
-  return formatNumber(prefix, Math.max(startNum, max + 1), pad);
+  let seq = Math.max(startNum, (await maxSequence(Model, prefix)) + 1);
+  for (let i = 0; i < 100; i += 1) {
+    const candidate = formatNumber(prefix, seq, pad);
+    const taken = await Model.exists({ invoiceNumber: candidate });
+    if (!taken) return candidate;
+    seq += 1;
+  }
+  return formatNumber(prefix, seq, pad);
 }
 
 async function nextInvoiceNumber(prefix) {
@@ -54,19 +52,27 @@ async function nextPurchaseNumber(type = 'invoice') {
 }
 
 function isDuplicateInvoiceNumber(error) {
-  const msg = String(error?.message || '');
-  return error?.code === 11000 && /invoiceNumber/i.test(msg);
+  let cur = error;
+  for (let i = 0; i < 5 && cur; i += 1) {
+    const msg = `${cur.message || ''} ${JSON.stringify(cur.keyPattern || {})} ${JSON.stringify(cur.keyValue || {})}`;
+    const code = cur.code || cur.errorResponse?.code;
+    if ((code === 11000 || /E11000/.test(msg)) && /invoiceNumber/i.test(msg)) return true;
+    cur = cur.cause;
+  }
+  return false;
 }
 
-async function createWithUniqueNumber(Model, prefix, build, { startNum = 1, attempts = 15 } = {}) {
+async function createWithUniqueNumber(Model, prefix, build, { startNum = 1, attempts = 20 } = {}) {
+  let minSeq = startNum;
   let lastError;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
-    const invoiceNumber = await nextNumber(Model, prefix, startNum);
+    const invoiceNumber = await nextNumber(Model, prefix, minSeq);
     try {
       return await build(invoiceNumber);
     } catch (error) {
       lastError = error;
       if (!isDuplicateInvoiceNumber(error)) throw error;
+      minSeq = seqFromNumber(invoiceNumber) + 1;
     }
   }
   const err = new Error('Could not allocate a unique voucher number. Please try saving again.');
