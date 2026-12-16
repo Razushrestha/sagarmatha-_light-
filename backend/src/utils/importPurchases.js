@@ -1,6 +1,7 @@
 const Purchase = require('../models/Purchase');
 const { processPurchase } = require('../services/transactionService');
 const { startOfKathmanduDay } = require('./businessDates');
+const { createWithUniqueNumber } = require('./invoiceNumber');
 
 function money(n) {
   return Math.round((Number(n) || 0) * 100) / 100;
@@ -44,8 +45,6 @@ async function createPurchasesFromImport({ supplierId, warehouseId, userId, req,
     if (!items.length) continue;
 
     const subtotal = money(items.reduce((sum, item) => sum + item.subtotal, 0));
-    const count = await Purchase.countDocuments({ type: 'invoice' });
-    const invoiceNumber = `PUR-${String(count + 1).padStart(6, '0')}`;
     const supplierInv = key === '__single__' ? '' : key;
     const ymd = String(group.find((line) => line.billDate)?.billDate || '').slice(0, 10);
     const when = /^\d{4}-\d{2}-\d{2}$/.test(ymd) ? startOfKathmanduDay(ymd) : new Date();
@@ -54,7 +53,7 @@ async function createPurchasesFromImport({ supplierId, warehouseId, userId, req,
       'Imported from supplier CSV/Excel',
     ].filter(Boolean).join('\n');
 
-    const purchase = await Purchase.create({
+    const purchase = await createWithUniqueNumber(Purchase, 'PUR', (invoiceNumber) => Purchase.create({
       invoiceNumber,
       type: 'invoice',
       status: 'completed',
@@ -74,9 +73,9 @@ async function createPurchasesFromImport({ supplierId, warehouseId, userId, req,
       notes,
       createdBy: userId,
       createdAt: when,
-    });
+    }));
     await processPurchase(purchase, userId, req);
-    created.push({ _id: purchase._id, invoiceNumber, total: subtotal });
+    created.push({ _id: purchase._id, invoiceNumber: purchase.invoiceNumber, total: subtotal });
   }
   return created;
 }

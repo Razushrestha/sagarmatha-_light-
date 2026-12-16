@@ -147,21 +147,22 @@ exports.createPurchase = async (req, res) => {
       mustBelongToShop(supplier, req, 'Supplier not found.');
     }
     const isOrder = req.body.type === 'order';
-    const count = await Purchase.countDocuments({ type: isOrder ? 'order' : 'invoice' });
     const prefix = isOrder ? 'POR' : 'PUR';
-    const invoiceNumber = `${prefix}-${String(count + 1).padStart(6, '0')}`;
+    const { createWithUniqueNumber } = require('../utils/invoiceNumber');
 
     const total = req.body.total || 0;
     const amountPaid = isOrder ? 0 : (req.body.amountPaid ?? total);
     const amountDue = isOrder ? total : (req.body.amountDue ?? Math.max(0, total - amountPaid));
 
     const purchaseData = { ...req.body };
+    delete purchaseData.invoiceNumber;
+    delete purchaseData.tenantId;
     if (!purchaseData.warehouse) {
       const { getDefaultWarehouseId } = require('../utils/warehouse');
       purchaseData.warehouse = await getDefaultWarehouseId();
     }
 
-    const purchase = await Purchase.create({
+    const purchase = await createWithUniqueNumber(Purchase, prefix, (invoiceNumber) => Purchase.create({
       ...purchaseData,
       type: isOrder ? 'order' : (req.body.type || 'invoice'),
       status: isOrder ? 'ordered' : (req.body.status || 'completed'),
@@ -171,7 +172,7 @@ exports.createPurchase = async (req, res) => {
       debit: 0,
       credit: isOrder ? 0 : total,
       createdBy: req.user._id,
-    });
+    }));
 
     if (!isOrder && (purchase.status === 'completed' || purchase.status === 'received')) {
       await processPurchase(purchase, req.user._id, req);
@@ -181,7 +182,11 @@ exports.createPurchase = async (req, res) => {
     await invalidateShopCache(['dashboard', 'reports', 'products']);
     res.status(201).json({ success: true, data: populated });
   } catch (error) {
-    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    const { isDuplicateInvoiceNumber } = require('../utils/invoiceNumber');
+    const message = isDuplicateInvoiceNumber(error)
+      ? 'That purchase voucher number is already used. Please save again.'
+      : error.message;
+    res.status(error.statusCode || (isDuplicateInvoiceNumber(error) ? 409 : 500)).json({ success: false, message });
   }
 };
 
@@ -286,18 +291,23 @@ exports.receivePurchaseOrder = async (req, res) => {
     const amountPaid = payments.reduce((s, p) => s + p.amount, 0) || req.body.amountPaid || 0;
     const amountDue = Math.max(0, purchase.total - amountPaid);
 
-    const count = await Purchase.countDocuments({ type: 'invoice' });
-    const invoiceNumber = `PUR-${String(count + 1).padStart(6, '0')}`;
-
+    const { nextPurchaseNumber, isDuplicateInvoiceNumber } = require('../utils/invoiceNumber');
     purchase.type = 'invoice';
     purchase.status = 'completed';
-    purchase.invoiceNumber = invoiceNumber;
     purchase.amountPaid = amountPaid;
     purchase.amountDue = amountDue;
     purchase.debit = 0;
     purchase.credit = purchase.total;
     purchase.payments = payments;
-    await purchase.save();
+    for (let attempt = 0; attempt < 15; attempt += 1) {
+      purchase.invoiceNumber = await nextPurchaseNumber('invoice');
+      try {
+        await purchase.save();
+        break;
+      } catch (error) {
+        if (!isDuplicateInvoiceNumber(error) || attempt === 14) throw error;
+      }
+    }
 
     await processPurchase(purchase, req.user._id, req);
 
