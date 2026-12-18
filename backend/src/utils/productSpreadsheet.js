@@ -4,7 +4,7 @@ const Brand = require('../models/Brand');
 const Product = require('../models/Product');
 const { Unit } = require('../models/Unit');
 const { getDefaultWarehouseId } = require('./warehouse');
-const { escapeRegex, nameMatchRegex, addStock } = require('./productName');
+const { escapeRegex, addStock, findExistingProduct } = require('./productName');
 
 const HEADERS = [
   { key: 'name', label: 'Name' },
@@ -128,18 +128,6 @@ function generateSku(name) {
     .replace(/^-|-$/g, '')
     .slice(0, 18) || 'SKU';
   return `${base}-${Date.now().toString(36).slice(-5)}`.slice(0, 30);
-}
-
-async function findExistingProduct({ skuFromFile, name }) {
-  if (skuFromFile) {
-    const bySku = await Product.findOne({ sku: new RegExp(`^${escapeRegex(skuFromFile)}$`, 'i') });
-    if (bySku) return { existing: bySku, matchedBy: 'sku' };
-  }
-  const nameRe = nameMatchRegex(name);
-  if (!nameRe) return { existing: null, matchedBy: null };
-  const byName = await Product.findOne({ name: nameRe }).sort({ isActive: -1, updatedAt: -1 });
-  if (byName) return { existing: byName, matchedBy: 'name' };
-  return { existing: null, matchedBy: null };
 }
 
 function normalizeCatKey(value) {
@@ -542,31 +530,20 @@ async function importRows(rawRows, options = {}) {
     }
 
     try {
-      const { existing, matchedBy } = await findExistingProduct({ skuFromFile, name });
+      const { existing } = await findExistingProduct(Product, { name, sku: skuFromFile });
       const billedQty = has('currentStock') ? toNumber(get('currentStock'), 0) : 0;
       const unitId = has('unit')
         ? await resolveUnit(get('unit'), nameCache, existingUnits)
         : undefined;
 
-      // Same product name already in inventory: never create a second row; only apply stock.
-      if (existing && matchedBy === 'name') {
-        let changed = false;
-        if (has('currentStock') && !supplierId) {
+      if (existing) {
+        if (!supplierId) {
           existing.currentStock = addStock(existing.currentStock, billedQty);
-          changed = true;
         }
-        if (unitId) {
-          existing.unit = unitId;
-          changed = true;
-        }
-        if (changed) {
-          await existing.save();
-          updated += 1;
-        } else if (supplierId && billedQty > 0) {
-          updated += 1;
-        } else {
-          skipped += 1;
-        }
+        if (unitId) existing.unit = unitId;
+        if (existing.isActive === false) existing.isActive = true;
+        await existing.save();
+        updated += 1;
         if (supplierId && existing._id && billedQty > 0) {
           const unitPrice = has('purchasePrice')
             ? toNumber(get('purchasePrice'), existing.purchasePrice || sellingPrice)
@@ -621,22 +598,9 @@ async function importRows(rawRows, options = {}) {
       if (unitId) payload.unit = unitId;
       else if (!existing && defaultUnitId) payload.unit = defaultUnitId;
 
-      let saved;
-      if (existing) {
-        const previousStock = existing.currentStock;
-        const previousCategory = existing.category;
-        Object.assign(existing, payload);
-        // Keep existing inventory unless the file includes a Stock column.
-        // Supplier CSV stock is billed qty (applied via the purchase bill), not a stock overwrite.
-        if (!has('currentStock') || supplierId) existing.currentStock = previousStock;
-        if (!payload.category) existing.category = previousCategory;
-        saved = await existing.save();
-        updated += 1;
-      } else {
-        if (!has('currentStock')) payload.currentStock = 0;
-        saved = await Product.create(payload);
-        created += 1;
-      }
+      if (!has('currentStock')) payload.currentStock = 0;
+      const saved = await Product.create(payload);
+      created += 1;
       if (supplierId && saved?._id && billedQty > 0) {
         const unitPrice = has('purchasePrice')
           ? toNumber(get('purchasePrice'), saved.purchasePrice || sellingPrice)

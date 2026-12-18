@@ -150,6 +150,41 @@ function applyRefundToSale(sale, returnTotal, refundMethod) {
   return { cashRefund, dueReduce, storeCredit, netTotal };
 }
 
+function reverseReturnItemsOnSale(sale, items, { total, vatAmount, commission } = {}) {
+  for (const ret of items || []) {
+    let left = round2(Number(ret.quantity) || 0);
+    const pid = productId(ret.product);
+    for (const item of sale.items || []) {
+      if (left <= 0) break;
+      if (productId(item.product) !== pid) continue;
+      const have = Number(item.returnedQuantity) || 0;
+      const take = Math.min(have, left);
+      item.returnedQuantity = round2(Math.max(0, have - take));
+      left = round2(left - take);
+    }
+  }
+
+  sale.returnedTotal = round2(Math.max(0, (Number(sale.returnedTotal) || 0) - (Number(total) || 0)));
+  sale.returnedVat = round2(Math.max(0, (Number(sale.returnedVat) || 0) - (Number(vatAmount) || 0)));
+  sale.returnedCommission = round2(Math.max(0, (Number(sale.returnedCommission) || 0) - (Number(commission) || 0)));
+
+  const stillReturned = (sale.items || []).some((item) => (Number(item.returnedQuantity) || 0) > 0.009);
+  if (!stillReturned) sale.status = sale.status === 'cancelled' ? sale.status : 'completed';
+  else sale.status = (sale.items || []).every((item) => remainingQty(item) <= 0.009) ? 'returned' : 'partial_return';
+  return sale;
+}
+
+function reverseRefundOnSale(sale, returnTotal) {
+  const restore = round2(returnTotal);
+  const fromRefunded = Math.min(Number(sale.refundedAmount) || 0, restore);
+  sale.refundedAmount = round2(Math.max(0, (Number(sale.refundedAmount) || 0) - fromRefunded));
+  sale.amountPaid = round2((Number(sale.amountPaid) || 0) + fromRefunded);
+  const net = saleNetTotal(sale);
+  if (sale.amountPaid > net) sale.amountPaid = net;
+  sale.amountDue = round2(Math.max(0, net - (Number(sale.amountPaid) || 0)));
+  return sale;
+}
+
 module.exports = {
   round2,
   productId,
@@ -160,4 +195,6 @@ module.exports = {
   allocateReturnLines,
   applyAllocationsToSale,
   applyRefundToSale,
+  reverseReturnItemsOnSale,
+  reverseRefundOnSale,
 };

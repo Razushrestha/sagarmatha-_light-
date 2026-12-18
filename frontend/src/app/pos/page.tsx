@@ -282,7 +282,7 @@ export default function POSPage() {
 
   const loadProducts = useCallback(async (q?: string, categoryId?: string, brandId?: string) => {
     const query = productQueryRef.current;
-    const params: Record<string, string> = { limit: query.recipesOn ? "200" : "80", pos: "1" };
+    const params: Record<string, string> = { limit: query.recipesOn ? "500" : "500", pos: "1" };
     if (q?.trim()) params.search = q.trim();
     const cat = categoryId ?? query.selectedCategory;
     const br = brandId ?? query.selectedBrand;
@@ -1448,6 +1448,12 @@ export default function POSPage() {
                 <span className="text-brand-500">Invoice Discount (%)</span>
                 <input type="number" value={invoiceDiscount} onChange={(e) => setInvoiceDiscount(Number(e.target.value))} className="w-20 input-field py-1.5 text-sm text-center" min={0} max={100} step="any" />
               </div>
+              {invoiceDiscount > 0 && (
+                <div className="flex justify-between text-sm text-brand-700">
+                  <span>Discount ({invoiceDiscount}%)</span>
+                  <span>−{formatCurrency(subtotal - foodAfterDiscount)}</span>
+                </div>
+              )}
               {recipesOn && serviceChargeAmount > 0 && (
                 <div className="flex justify-between text-sm">
                   <span className="text-brand-500">Service charge ({serviceChargePercent}%)</span>

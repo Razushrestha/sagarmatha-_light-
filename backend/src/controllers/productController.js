@@ -15,7 +15,7 @@ const { scoped, parsePaging, mustBelongToShop } = require('../utils/tenantQuery'
 const { createPurchasesFromImport } = require('../utils/importPurchases');
 const Supplier = require('../models/Supplier');
 const { compressProductImage, unlinkQuiet } = require('../utils/imageCompress');
-const { findProductByName, addStock } = require('../utils/productName');
+const { findExistingProduct, addStock } = require('../utils/productName');
 const path = require('path');
 
 const MAX_BULK_IDS = 500;
@@ -47,7 +47,7 @@ async function buildProductListQuery(req, source = req.query) {
 exports.getProducts = async (req, res) => {
   try {
     const { search, category, brand, lowStock } = req.query;
-    const { page, limit, skip } = parsePaging(req.query, { defaultLimit: 50, max: 200 });
+    const { page, limit, skip } = parsePaging(req.query, { defaultLimit: 50, max: 10000 });
     const query = await buildProductListQuery(req);
 
     const listKey = !search && lowStock !== 'true'
@@ -134,7 +134,7 @@ exports.createProduct = async (req, res) => {
 
     const addedQuantity = Number(body.currentStock);
     const qtyToAdd = Number.isFinite(addedQuantity) ? addedQuantity : 0;
-    const existing = await findProductByName(Product, body.name);
+    const { existing } = await findExistingProduct(Product, { name: body.name, sku: body.sku });
     if (existing) {
       existing.currentStock = addStock(existing.currentStock, qtyToAdd);
       if (existing.isActive === false) existing.isActive = true;

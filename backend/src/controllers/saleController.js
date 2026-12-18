@@ -2,7 +2,7 @@ const Sale = require('../models/Sale');
 const Customer = require('../models/Customer');
 const Settings = require('../models/Settings');
 const SaleReturn = require('../models/SaleReturn');
-const { processSale, processSaleReturn, reverseSale } = require('../services/transactionService');
+const { processSale, processSaleReturn, reverseSale, reverseSaleReturn } = require('../services/transactionService');
 const CustomerPayment = require('../models/CustomerPayment');
 const { normalizeSalePaymentFields, hasCreditPayment, reconcileCustomerOutstanding } = require('../utils/salePayments');
 const { getDefaultWarehouseId } = require('../utils/warehouse');
@@ -835,12 +835,12 @@ exports.createReturnsBatch = async (req, res) => {
 
 exports.getReturns = async (req, res) => {
   try {
-    const returns = await SaleReturn.find()
+    const returns = await SaleReturn.find(scoped(req))
       .populate('originalSale', 'invoiceNumber')
       .populate('originalSales', 'invoiceNumber')
       .populate('customer', 'name')
       .sort({ createdAt: -1 })
-      .limit(50)
+      .limit(500)
       .lean();
     res.json({ success: true, data: returns });
   } catch (error) {
@@ -850,7 +850,7 @@ exports.getReturns = async (req, res) => {
 
 exports.getReturn = async (req, res) => {
   try {
-    const saleReturn = await SaleReturn.findById(req.params.returnId)
+    const saleReturn = await SaleReturn.findOne(scoped(req, { _id: req.params.returnId }))
       .populate('originalSale', 'invoiceNumber customerName customerPhone total isVatBill')
       .populate('originalSales', 'invoiceNumber')
       .populate('customer', 'name phone address pan vatNumber')
@@ -859,6 +859,53 @@ exports.getReturn = async (req, res) => {
       .lean();
     if (!saleReturn) return res.status(404).json({ success: false, message: 'Return not found.' });
     res.json({ success: true, data: saleReturn });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+async function removeOneSaleReturn(req, saleReturn) {
+  await reverseSaleReturn(saleReturn, req.user._id, req);
+  await SaleReturn.deleteOne(scoped(req, { _id: saleReturn._id }));
+}
+
+exports.deleteSaleReturn = async (req, res) => {
+  try {
+    const saleReturn = await SaleReturn.findOne(scoped(req, { _id: req.params.returnId }));
+    if (!saleReturn) return res.status(404).json({ success: false, message: 'Return not found.' });
+    await removeOneSaleReturn(req, saleReturn);
+    await invalidateShopCache(['dashboard', 'products', 'reports']);
+    res.json({ success: true, message: 'Return deleted.' });
+  } catch (error) {
+    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+  }
+};
+
+exports.bulkDeleteSaleReturns = async (req, res) => {
+  try {
+    const ids = Array.isArray(req.body.ids) ? req.body.ids.filter(Boolean) : [];
+    if (!ids.length) {
+      return res.status(400).json({ success: false, message: 'Select returns to delete.' });
+    }
+
+    const returns = await SaleReturn.find(scoped(req, { _id: { $in: ids } }));
+    let deleted = 0;
+    const errors = [];
+    for (const saleReturn of returns) {
+      try {
+        await removeOneSaleReturn(req, saleReturn);
+        deleted += 1;
+      } catch (error) {
+        errors.push({
+          id: String(saleReturn._id),
+          returnNumber: saleReturn.returnNumber,
+          message: error.message,
+        });
+      }
+    }
+
+    await invalidateShopCache(['dashboard', 'products', 'reports']);
+    res.json({ success: true, data: { deleted, errors } });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }

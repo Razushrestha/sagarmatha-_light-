@@ -9,7 +9,7 @@ const { withOptionalTransaction, sessionQuery, sessionOpts } = require('../utils
 const { changeStock } = require('../utils/stock');
 const { resolveWarehouseId } = require('../utils/warehouse');
 const CustomerPayment = require('../models/CustomerPayment');
-const { applyAllocationsToSale, applyRefundToSale } = require('../utils/saleReturn');
+const { applyAllocationsToSale, applyRefundToSale, reverseReturnItemsOnSale, reverseRefundOnSale } = require('../utils/saleReturn');
 const { recordStoreCredit, reconcileCustomerOutstanding } = require('../utils/salePayments');
 
 function productRef(value) {
@@ -292,6 +292,71 @@ const processSaleReturn = async (saleReturn, originalSale, userId, req, extra = 
     return { success: true, cashRefund, dueReduce, storeCredit };
   });
 
+const reverseSaleReturn = async (saleReturn, userId, req) =>
+  withOptionalTransaction(async (session) => {
+    const warehouseId = await resolveWarehouseId(saleReturn.warehouse);
+    const returnLines = Array.isArray(saleReturn.items) ? saleReturn.items : [];
+
+    for (const item of returnLines) {
+      await applyItemStock({
+        ...(item.toObject ? item.toObject() : item),
+        product: productRef(item.product),
+      }, {
+        sign: -1,
+        session,
+        warehouseId,
+        type: 'sale',
+        reference: `${saleReturn.returnNumber}-REV`,
+        referenceId: saleReturn._id,
+        userId,
+      });
+    }
+
+    const saleIds = [
+      ...new Set([
+        ...(saleReturn.originalSales || []).map((id) => String(id)),
+        saleReturn.originalSale ? String(saleReturn.originalSale) : '',
+      ].filter(Boolean)),
+    ];
+
+    for (const saleId of saleIds) {
+      const sale = await sessionQuery(Sale.findById(saleId), session);
+      if (!sale) continue;
+      const partItems = returnLines.filter((item) => {
+        const origin = item.originalSale ? String(item.originalSale) : String(saleReturn.originalSale || '');
+        return !origin || origin === String(sale._id);
+      });
+      const partTotal = partItems.reduce((sum, item) => sum + (Number(item.subtotal) || 0), 0)
+        || (saleIds.length === 1 ? Number(saleReturn.total) || 0 : 0);
+      const partVat = saleIds.length === 1 ? Number(saleReturn.vatAmount) || 0 : 0;
+      const partCommission = saleIds.length === 1 ? Number(saleReturn.commissionReversed) || 0 : 0;
+      reverseReturnItemsOnSale(sale, partItems, {
+        total: partTotal,
+        vatAmount: partVat,
+        commission: partCommission,
+      });
+      reverseRefundOnSale(sale, partTotal);
+      await sale.save(sessionOpts(session));
+    }
+
+    if (saleReturn.returnNumber) {
+      await CustomerPayment.deleteMany({
+        type: 'store_credit',
+        reference: saleReturn.returnNumber,
+      }, sessionOpts(session));
+    }
+    if (saleReturn.customer) {
+      await reconcileCustomerOutstanding(Customer, Sale, CustomerPayment, saleReturn.customer);
+    }
+
+    await createAuditLog(userId, 'update', 'sale', saleReturn.originalSale, null, {
+      returnNumber: saleReturn.returnNumber,
+      reversed: true,
+    }, req);
+
+    return { success: true };
+  });
+
 const processPurchaseReturn = async (purchaseReturn, originalPurchase, userId, req) =>
   withOptionalTransaction(async (session) => {
     const warehouseId = await resolveWarehouseId(purchaseReturn.warehouse || originalPurchase.warehouse);
@@ -370,4 +435,4 @@ const reversePurchaseReturn = async (purchaseReturn, originalPurchase, userId, r
     return { success: true };
   });
 
-module.exports = { processSale, processPurchase, reversePurchase, reverseSale, processSaleReturn, processPurchaseReturn, reversePurchaseReturn };
+module.exports = { processSale, processPurchase, reversePurchase, reverseSale, processSaleReturn, reverseSaleReturn, processPurchaseReturn, reversePurchaseReturn };

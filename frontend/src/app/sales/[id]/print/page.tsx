@@ -9,6 +9,7 @@ import { Printer, ArrowLeft, Receipt, X, Download, ChefHat } from "lucide-react"
 import { openKitchenTicket } from "@/lib/kitchenTicket";
 import Link from "next/link";
 import toast from "react-hot-toast";
+import { invoiceDiscountBreakdown } from "@/lib/saleTotals";
 
 const PAYMENT_METHODS = [
   { id: "cash", label: "Cash" },
@@ -38,6 +39,7 @@ interface Sale {
   serviceChargeAmount?: number;
   subtotal: number;
   discount: number;
+  discountType?: string;
   vatAmount: number;
   total: number;
   returnedTotal?: number;
@@ -199,6 +201,7 @@ export default function InvoicePrintPage() {
     return <div className="min-h-screen flex items-center justify-center">Loading invoice...</div>;
   }
 
+  const { itemsGross, discountAmount, percent: discountPercent, isPercent } = invoiceDiscountBreakdown(sale);
   const taxableAmount = sale.total - sale.vatAmount;
   const isEstimate = sale.type === "estimate" && sale.status !== "completed";
   const vatOn = settings.vatEnabled !== false;
@@ -446,8 +449,13 @@ export default function InvoicePrintPage() {
 
         <div className="flex justify-end mb-6">
           <div className="w-64 space-y-1 text-sm">
-            <div className="flex justify-between"><span>Subtotal</span><span>{formatCurrency(sale.subtotal)}</span></div>
-            {sale.discount > 0 && <div className="flex justify-between text-brand-700"><span>Discount ({sale.discount}%)</span><span>-{formatCurrency(sale.subtotal * sale.discount / 100)}</span></div>}
+            <div className="flex justify-between"><span>Subtotal</span><span>{formatCurrency(itemsGross)}</span></div>
+            {discountAmount > 0 && (
+              <div className="flex justify-between text-brand-700">
+                <span>{isPercent ? `Discount (${discountPercent}%)` : "Discount"}</span>
+                <span>-{formatCurrency(discountAmount)}</span>
+              </div>
+            )}
             {(sale.serviceChargeAmount || 0) > 0 && (
               <div className="flex justify-between">
                 <span>Service charge ({sale.serviceChargePercent || 0}%)</span>

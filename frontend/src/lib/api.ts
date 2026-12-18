@@ -50,9 +50,10 @@ export const authAPI = {
 };
 
 export const ALL_RECORDS = "200";
+export const ALL_PRODUCTS = "5000";
 
 export const productAPI = {
-  getAll: (params?: Record<string, string>) => api.get("/products", { params: { limit: ALL_RECORDS, ...params } }),
+  getAll: (params?: Record<string, string>) => api.get("/products", { params: { limit: ALL_PRODUCTS, ...params } }),
   getById: (id: string) => api.get(`/products/${id}`),
   getByBarcode: (code: string) => api.get(`/products/barcode/${code}`),
   create: (data: object) => api.post("/products", data),
@@ -93,6 +94,8 @@ export const saleAPI = {
   createReturnsBatch: (data: object) => api.post("/sales/returns/batch", data),
   getReturns: () => api.get("/sales/returns"),
   getReturn: (id: string) => api.get(`/sales/returns/${id}`),
+  deleteReturn: (id: string) => api.delete(`/sales/returns/${id}`),
+  bulkDeleteReturns: (ids: string[]) => api.post("/sales/returns/bulk-delete", { ids }),
 };
 
 export const customerAPI = {

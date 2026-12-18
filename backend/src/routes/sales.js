@@ -11,8 +11,10 @@ router.get('/dashboard', authorize('reports:view', 'pos:access', 'invoice:read')
 router.get('/next-token', authorize('pos:access', 'invoice:create'), saleController.nextToken);
 router.get('/held', authorize('pos:access', 'invoice:read'), saleController.getHeldSales);
 router.get('/returns', authorize('invoice:read', 'pos:access'), saleController.getReturns);
-router.get('/returns/:returnId', authorize('invoice:read', 'pos:access'), saleController.getReturn);
+router.post('/returns/bulk-delete', authorize('invoice:delete', 'invoice:create', 'pos:access'), saleController.bulkDeleteSaleReturns);
 router.post('/returns/batch', authorize('invoice:create', 'pos:access'), saleController.createReturnsBatch);
+router.get('/returns/:returnId', authorize('invoice:read', 'pos:access'), saleController.getReturn);
+router.delete('/returns/:returnId', authorize('invoice:delete', 'invoice:create', 'pos:access'), saleController.deleteSaleReturn);
 router.get('/', authorize('invoice:read', 'pos:access'), saleController.getSales);
 router.post('/', authorize('invoice:create', 'pos:access'), saleController.createSale);
 router.get('/:id', authorize('invoice:read', 'pos:access'), saleController.getSale);

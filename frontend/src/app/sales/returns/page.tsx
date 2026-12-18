@@ -11,7 +11,7 @@ import { FormGrid, FormActions } from "@/components/ui/FormLayout";
 import { saleAPI, miscAPI } from "@/lib/api";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
-import { Printer, RotateCcw, Search } from "lucide-react";
+import { Printer, RotateCcw, Search, Trash2 } from "lucide-react";
 import toast from "react-hot-toast";
 
 interface SaleOption {
@@ -60,6 +60,8 @@ export default function SalesReturnsPage() {
   const [invoiceSearch, setInvoiceSearch] = useState("");
   const debouncedSearch = useDebouncedValue(invoiceSearch, 250);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [checkedReturnIds, setCheckedReturnIds] = useState<string[]>([]);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [loadingItems, setLoadingItems] = useState(false);
   const [saving, setSaving] = useState(false);
   const [returnItems, setReturnItems] = useState<ReturnLine[]>([]);
@@ -67,7 +69,12 @@ export default function SalesReturnsPage() {
   const [refundMethod, setRefundMethod] = useState("cash");
   const router = useRouter();
 
-  const loadReturns = () => saleAPI.getReturns().then((r) => setReturns(r.data.data || []));
+  const loadReturns = () =>
+    saleAPI.getReturns().then((r) => {
+      const list = r.data.data || [];
+      setReturns(list);
+      setCheckedReturnIds((prev) => prev.filter((id) => list.some((row: { _id: string }) => row._id === id)));
+    });
 
   const loadSales = useCallback(async (q = "") => {
     const res = await saleAPI.getAll({
@@ -236,14 +243,83 @@ export default function SalesReturnsPage() {
     }
   };
 
+  const allReturnIds = returns.map((r) => r._id);
+  const allReturnsSelected = allReturnIds.length > 0 && allReturnIds.every((id) => checkedReturnIds.includes(id));
+  const selectedReturnCount = checkedReturnIds.length;
+
+  const toggleReturnChecked = (id: string) => {
+    setCheckedReturnIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const toggleSelectAllReturns = () => {
+    setCheckedReturnIds(allReturnsSelected ? [] : allReturnIds);
+  };
+
+  const handleDeleteReturn = async (r: { _id: string; returnNumber: string }) => {
+    if (!window.confirm(`Delete ${r.returnNumber}? Stock and the original invoice will be restored.`)) return;
+    try {
+      await saleAPI.deleteReturn(r._id);
+      toast.success("Return deleted");
+      setCheckedReturnIds((prev) => prev.filter((id) => id !== r._id));
+      await loadReturns();
+    } catch (err: unknown) {
+      const error = err as { response?: { data?: { message?: string } } };
+      toast.error(error.response?.data?.message || "Failed to delete return");
+    }
+  };
+
+  const handleBulkDeleteReturns = async () => {
+    if (!selectedReturnCount) return;
+    if (!window.confirm(`Delete ${selectedReturnCount} selected return${selectedReturnCount === 1 ? "" : "s"}? Stock and original invoices will be restored.`)) return;
+    setBulkDeleting(true);
+    try {
+      const res = await saleAPI.bulkDeleteReturns(checkedReturnIds);
+      const deleted = res.data.data?.deleted ?? selectedReturnCount;
+      const errors = res.data.data?.errors || [];
+      if (deleted) toast.success(deleted === 1 ? "Return deleted" : `${deleted} returns deleted`);
+      if (errors.length) toast.error(errors[0]?.message || "Some returns could not be deleted");
+      setCheckedReturnIds([]);
+      await loadReturns();
+    } catch (err: unknown) {
+      const error = err as { response?: { data?: { message?: string } } };
+      toast.error(error.response?.data?.message || "Failed to delete returns");
+    } finally {
+      setBulkDeleting(false);
+    }
+  };
+
   return (
     <DashboardLayout>
       <PageHeader title="Sales Returns"
         action={<button onClick={() => { resetModal(); setShowModal(true); }} className="btn-primary flex items-center gap-2"><RotateCcw className="w-4 h-4" /> New Return</button>} />
 
       <div className="card overflow-x-auto">
+        {selectedReturnCount > 0 && (
+          <div className="px-4 py-3 border-b border-brand-100 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-sm text-gray-600">{selectedReturnCount} selected</span>
+            <button
+              type="button"
+              disabled={bulkDeleting}
+              onClick={handleBulkDeleteReturns}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-red-50 text-red-700 hover:bg-red-100 disabled:opacity-50"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              {bulkDeleting ? "Deleting..." : "Delete selected"}
+            </button>
+          </div>
+        )}
         <table className="w-full">
           <thead><tr>
+            <th className="table-header w-10">
+              <input
+                type="checkbox"
+                checked={allReturnsSelected}
+                disabled={returns.length === 0}
+                onChange={toggleSelectAllReturns}
+                className="rounded border-brand-300"
+                aria-label="Select all returns"
+              />
+            </th>
             <th className="table-header">Return #</th>
             <th className="table-header">Original Invoice</th>
             <th className="table-header">Customer</th>
@@ -254,9 +330,18 @@ export default function SalesReturnsPage() {
           </tr></thead>
           <tbody className="divide-y divide-brand-50">
             {returns.length === 0 ? (
-              <tr><td colSpan={7} className="table-cell text-center py-12 text-gray-400">No returns yet</td></tr>
+              <tr><td colSpan={8} className="table-cell text-center py-12 text-gray-400">No returns yet</td></tr>
             ) : returns.map((r) => (
               <tr key={r._id} className="hover:bg-brand-50/50">
+                <td className="table-cell">
+                  <input
+                    type="checkbox"
+                    checked={checkedReturnIds.includes(r._id)}
+                    onChange={() => toggleReturnChecked(r._id)}
+                    className="rounded border-brand-300"
+                    aria-label={`Select ${r.returnNumber}`}
+                  />
+                </td>
                 <td className="table-cell font-medium text-brand-700">{r.returnNumber}</td>
                 <td className="table-cell">
                   {(r.originalSales?.length
@@ -269,9 +354,18 @@ export default function SalesReturnsPage() {
                 <td className="table-cell capitalize">{r.refundMethod?.replace("_", " ")}</td>
                 <td className="table-cell text-gray-500">{formatDateTime(r.createdAt)}</td>
                 <td className="table-cell">
-                  <Link href={`/sales/returns/print?ids=${r._id}`} className="inline-flex items-center gap-1 text-brand-600 hover:text-brand-800 text-sm">
-                    <Printer className="w-4 h-4" /> Print
-                  </Link>
+                  <div className="inline-flex items-center gap-2">
+                    <Link href={`/sales/returns/print?ids=${r._id}`} className="inline-flex items-center gap-1 text-brand-600 hover:text-brand-800 text-sm">
+                      <Printer className="w-4 h-4" /> Print
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteReturn(r)}
+                      className="inline-flex items-center gap-1 text-sm text-red-700 hover:text-red-800"
+                    >
+                      <Trash2 className="w-4 h-4" /> Delete
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}
