@@ -769,110 +769,160 @@ export default function SupplierDetailPage() {
       )}
 
       {tab === "history" && (
-        <div className="card overflow-hidden">
-          <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr>
-                <th className="table-header">PO Number</th>
-                <th className="table-header">Total Amount</th>
-                <th className="table-header">Paid</th>
-                <th className="table-header">Payable</th>
-                <th className="table-header">Status</th>
-                <th className="table-header">Date</th>
-                <th className="table-header text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-brand-50">
-              {purchases.length === 0 ? (
+        <div className="space-y-6">
+          <div className="card overflow-hidden">
+            <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead>
                 <tr>
-                  <td colSpan={7} className="table-cell text-center py-12 text-gray-400">
-                    <Truck className="w-12 h-12 mx-auto mb-2 opacity-50" />
-                    No purchases yet
-                  </td>
+                  <th className="table-header">PO Number</th>
+                  <th className="table-header">Total Amount</th>
+                  <th className="table-header">Paid</th>
+                  <th className="table-header">Payable</th>
+                  <th className="table-header">Status</th>
+                  <th className="table-header">Date</th>
+                  <th className="table-header text-right">Actions</th>
                 </tr>
-              ) : purchases.map((p) => {
-                const payStatus = p.status === "cancelled"
-                  ? "Cancelled"
-                  : p.amountDue <= 0.005
-                  ? "Paid"
-                  : p.amountPaid > 0.005
-                  ? "Partial"
-                  : "Unpaid";
-                const itemPreview = (p.items || [])
-                  .slice(0, 2)
-                  .map((i) => `${i.productName} × ${i.quantity}`)
-                  .join(", ");
-                return (
-                <tr key={p._id} className="hover:bg-brand-50/50">
-                  <td className="table-cell">
-                    <div className="font-medium text-brand-700">{p.invoiceNumber}</div>
-                    {p.items?.length > 0 && (
-                      <div className="text-xs text-gray-500 truncate max-w-[240px]" title={p.items.map((i) => `${i.productName} × ${i.quantity}`).join(", ")}>
-                        {itemPreview}{p.items.length > 2 ? ` +${p.items.length - 2} more` : ""}
-                      </div>
-                    )}
-                  </td>
-                  <td className="table-cell font-medium">{formatCurrency(p.total)}</td>
-                  <td className="table-cell">{formatCurrency(p.amountPaid)}</td>
-                  <td className="table-cell">
-                    <span className={p.amountDue > 0 ? "text-brand-700 font-medium" : "text-gray-500"}>
-                      {formatCurrency(p.amountDue)}
-                    </span>
-                  </td>
-                  <td className="table-cell">
-                    <span className={`badge ${
-                      payStatus === "Paid"
-                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                        : payStatus === "Partial"
-                        ? "bg-amber-50 text-amber-700 border-amber-200"
-                        : payStatus === "Unpaid"
-                        ? "bg-red-50 text-red-700 border-red-200"
-                        : ""
-                    }`}>
-                      {payStatus}
-                    </span>
-                  </td>
-                  <td className="table-cell text-gray-500">{formatDateTime(p.createdAt)}</td>
-                  <td className="table-cell text-right">
-                    <div className="inline-flex items-center justify-end gap-1">
-                      {p.amountDue > 0.005 && p.status !== "cancelled" && (
+              </thead>
+              <tbody className="divide-y divide-brand-50">
+                {purchases.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="table-cell text-center py-12 text-gray-400">
+                      <Truck className="w-12 h-12 mx-auto mb-2 opacity-50" />
+                      No purchases yet
+                    </td>
+                  </tr>
+                ) : purchases.map((p) => {
+                  const payStatus = p.status === "cancelled"
+                    ? "Cancelled"
+                    : p.amountDue <= 0.005
+                    ? "Paid"
+                    : p.amountPaid > 0.005
+                    ? "Partial"
+                    : "Unpaid";
+                  const itemPreview = (p.items || [])
+                    .slice(0, 2)
+                    .map((i) => `${i.productName} × ${i.quantity}`)
+                    .join(", ");
+                  return (
+                  <tr key={p._id} className="hover:bg-brand-50/50">
+                    <td className="table-cell">
+                      <div className="font-medium text-brand-700">{p.invoiceNumber}</div>
+                      {p.items?.length > 0 && (
+                        <div className="text-xs text-gray-500 truncate max-w-[240px]" title={p.items.map((i) => `${i.productName} × ${i.quantity}`).join(", ")}>
+                          {itemPreview}{p.items.length > 2 ? ` +${p.items.length - 2} more` : ""}
+                        </div>
+                      )}
+                    </td>
+                    <td className="table-cell font-medium">{formatCurrency(p.total)}</td>
+                    <td className="table-cell">{formatCurrency(p.amountPaid)}</td>
+                    <td className="table-cell">
+                      <span className={p.amountDue > 0 ? "text-brand-700 font-medium" : "text-gray-500"}>
+                        {formatCurrency(p.amountDue)}
+                      </span>
+                    </td>
+                    <td className="table-cell">
+                      <span className={`badge ${
+                        payStatus === "Paid"
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                          : payStatus === "Partial"
+                          ? "bg-amber-50 text-amber-700 border-amber-200"
+                          : payStatus === "Unpaid"
+                          ? "bg-red-50 text-red-700 border-red-200"
+                          : ""
+                      }`}>
+                        {payStatus}
+                      </span>
+                    </td>
+                    <td className="table-cell text-gray-500">{formatDateTime(p.createdAt)}</td>
+                    <td className="table-cell text-right">
+                      <div className="inline-flex items-center justify-end gap-1">
+                        {p.amountDue > 0.005 && p.status !== "cancelled" && (
+                          <button
+                            type="button"
+                            onClick={() => openPayForBill(p._id)}
+                            className="btn-primary text-xs py-1 px-2 inline-flex items-center gap-1"
+                            title={`Pay ${p.invoiceNumber}`}
+                          >
+                            <Banknote className="w-3.5 h-3.5" /> Pay
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={() => openPayForBill(p._id)}
-                          className="btn-primary text-xs py-1 px-2 inline-flex items-center gap-1"
-                          title={`Pay ${p.invoiceNumber}`}
+                          onClick={() => printPurchase(p)}
+                          className="btn-secondary text-xs py-1 px-2 inline-flex items-center gap-1"
                         >
-                          <Banknote className="w-3.5 h-3.5" /> Pay
+                          <Printer className="w-3.5 h-3.5" /> Print
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => printPurchase(p)}
-                        className="btn-secondary text-xs py-1 px-2 inline-flex items-center gap-1"
-                      >
-                        <Printer className="w-3.5 h-3.5" /> Print
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openEdit(p._id)}
-                        className="btn-secondary text-xs py-1 px-2 inline-flex items-center gap-1"
-                      >
-                        <Pencil className="w-3.5 h-3.5" /> Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(p)}
-                        className="btn-secondary text-xs py-1 px-2 inline-flex items-center gap-1 text-red-700 border-red-200 hover:bg-red-50"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" /> Delete
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              );})}
-            </tbody>
-          </table>
+                        <button
+                          type="button"
+                          onClick={() => openEdit(p._id)}
+                          className="btn-secondary text-xs py-1 px-2 inline-flex items-center gap-1"
+                        >
+                          <Pencil className="w-3.5 h-3.5" /> Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(p)}
+                          className="btn-secondary text-xs py-1 px-2 inline-flex items-center gap-1 text-red-700 border-red-200 hover:bg-red-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Delete
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );})}
+              </tbody>
+            </table>
+            </div>
+          </div>
+
+          <div className="card overflow-hidden">
+            <div className="px-5 py-3 border-b border-brand-100 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-brand-900">Supplier Ledger</h3>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => { setEditingPayment(null); setPayingPurchaseId(""); setShowPayModal(true); }}
+                  className="btn-primary text-xs py-1.5 px-3 inline-flex items-center gap-1.5"
+                >
+                  <Banknote className="w-3.5 h-3.5" /> Pay Supplier
+                </button>
+                <button
+                  type="button"
+                  onClick={printFullLedger}
+                  disabled={paymentLedgerRows.length === 0}
+                  className="btn-secondary text-xs py-1.5 px-3 inline-flex items-center gap-1.5"
+                >
+                  <Printer className="w-3.5 h-3.5" /> Print statement
+                </button>
+              </div>
+            </div>
+            <AccountLedgerTable
+              book="payable"
+              companyName={companyInfo.name || COMPANY.name}
+              partyName={supplier.name}
+              accountGroup="Sundry Creditors"
+              lines={paymentLedgerRows}
+              opening={(supplier.outstanding || 0) - payableNet(paymentLedgerRows)}
+              closing={supplier.outstanding || payableNet(paymentLedgerRows)}
+              emptyText="No ledger entries yet"
+              rowActions={(line) => {
+                if (line.kind !== "payment" || !line.paymentId) return null;
+                const payment = payments.find((p) => p._id === line.paymentId);
+                if (!payment) return null;
+                return (
+                  <div className="inline-flex items-center justify-end gap-1">
+                    <button type="button" onClick={() => openEditPayment(payment._id)} className="p-1.5 rounded hover:bg-brand-100 text-brand-600" title="Edit">
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button type="button" onClick={() => handleDeletePayment(payment)} className="p-1.5 rounded hover:bg-red-50 text-red-500" title="Delete">
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              }}
+            />
           </div>
         </div>
       )}
@@ -881,7 +931,7 @@ export default function SupplierDetailPage() {
         <div className="card overflow-hidden">
           <AccountLedgerTable
             book="payable"
-            companyName={COMPANY.name}
+            companyName={companyInfo.name || COMPANY.name}
             partyName={supplier.name}
             accountGroup="Sundry Creditors"
             lines={paymentLedgerRows}
