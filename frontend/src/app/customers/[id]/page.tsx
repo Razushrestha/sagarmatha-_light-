@@ -79,14 +79,6 @@ function buildLedger(sales: SaleRow[], payments: PaymentRow[]): StatementLine[] 
     vchType: s.type === "estimate" ? "Estimate" : "Sales",
     debit: s.total,
     credit: 0,
-    items: (s.items || [])
-      .filter((i) => i && i.productName)
-      .map((i) => ({
-        productName: i.productName,
-        quantity: Number(i.quantity) || 0,
-        unitPrice: Number(i.unitPrice) || 0,
-        subtotal: Number(i.subtotal) || 0,
-      })),
   }));
   const payLines: StatementLine[] = [...payments]
     .sort((a, b) => new Date(a.voucherDate || a.createdAt).getTime() - new Date(b.voucherDate || b.createdAt).getTime())
@@ -472,6 +464,12 @@ export default function CustomerDetailPage() {
           lines={ledgerLines}
           opening={openingBalance}
           closing={closingBalance}
+          onVoucherClick={(line) => {
+            const match = sales.find(
+              (s) => `sale-${s._id}` === line.key || s.invoiceNumber === line.voucherNo
+            );
+            if (match) setSelectedBill(match);
+          }}
         />
       </div>
       <BillItemsModal bill={selectedBill} onClose={() => setSelectedBill(null)} />

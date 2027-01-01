@@ -26,6 +26,7 @@ type Props = {
   partyName?: string;
   accountGroup?: string;
   rowActions?: (line: StatementLine) => ReactNode;
+  onVoucherClick?: (line: StatementLine) => void;
 };
 
 const cell = "border border-neutral-800 px-2 py-1.5 align-middle";
@@ -40,6 +41,7 @@ export default function AccountLedgerTable({
   partyName,
   accountGroup,
   rowActions,
+  onVoucherClick,
 }: Props) {
   const rows = withRunningBalance(lines, opening, book);
   const totalDebit = lines.reduce((s, l) => s + (Number(l.debit) || 0), 0);
@@ -120,7 +122,20 @@ export default function AccountLedgerTable({
                     </p>
                   )}
                 </td>
-                <td className={`${cell} text-center whitespace-nowrap`}>{shortVoucherNo(line.voucherNo)}</td>
+                <td className={`${cell} text-center whitespace-nowrap`}>
+                  {onVoucherClick && line.voucherNo && line.vchType !== "Receipt" && line.vchType !== "Refund" ? (
+                    <button
+                      type="button"
+                      onClick={() => onVoucherClick(line)}
+                      title="Click to view bill products"
+                      className="text-brand-800 hover:text-brand-950 hover:underline font-medium cursor-pointer"
+                    >
+                      {shortVoucherNo(line.voucherNo)}
+                    </button>
+                  ) : (
+                    shortVoucherNo(line.voucherNo)
+                  )}
+                </td>
                 <td className={`${cell} text-center whitespace-nowrap`}>{line.refNo || ""}</td>
                 <td className={`${cell} text-center`}>{line.vchType}</td>
                 <td className={`${cell} text-right tabular-nums`}>{nprCell(line.debit)}</td>
