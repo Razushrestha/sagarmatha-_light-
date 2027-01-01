@@ -4,13 +4,13 @@ import { useEffect, useState, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import Modal from "@/components/ui/Modal";
-import { productAPI, saleAPI, customerAPI, miscAPI, electricianAPI, shiftAPI, cafeAPI, hotelAPI } from "@/lib/api";
+import { productAPI, saleAPI, customerAPI, miscAPI, electricianAPI, shiftAPI, cafeAPI, hotelAPI, authAPI } from "@/lib/api";
 import { formatCurrency, cn, getImageUrl, getThumbUrl } from "@/lib/utils";
 import { isWireProduct, lineCommission, productCategoryName, productCommissionPercent } from "@/lib/commission";
 import toast from "react-hot-toast";
 import {
   Search, Plus, Minus, Trash2, ShoppingCart,
-  Banknote, User, UserPlus, Users, X, ScanBarcode, RotateCcw, Package, FileText, Receipt, Warehouse, Zap, Droplets, Ruler, Clock,
+  Banknote, User, UserPlus, Users, X, ScanBarcode, RotateCcw, Package, FileText, Receipt, Warehouse, Zap, Droplets, Ruler, Clock, Printer,
 } from "lucide-react";
 import WarehouseSelect, { pickDefaultWarehouseId } from "@/components/ui/WarehouseSelect";
 import DateInput from "@/components/ui/DateInput";
@@ -23,6 +23,7 @@ import WasteModal from "@/components/pos/WasteModal";
 import { formatModifiers, hasRecipe, modifierKey, type ModifierGroup, type TicketModifier } from "@/lib/recipe";
 import { cafeBillTotals, floorChargeOff, type CafeServiceType } from "@/lib/cafeBill";
 import { openKitchenTicket } from "@/lib/kitchenTicket";
+import { PrinterMode, getSavedPrinterMode, savePrinterMode } from "@/lib/thermalReceipt";
 import Link from "next/link";
 
 interface Product {
@@ -136,7 +137,7 @@ const PRICE_LEVELS = [
   { id: "dealer", label: "Dealer" },
 ] as const;
 type PriceLevel = typeof PRICE_LEVELS[number]["id"];
-type BillMode = "vat" | "estimate";
+type BillMode = "vat" | "estimate" | "wholesale";
 
 function getPrice(product: Product, level: PriceLevel): number {
   if (level === "wholesale" && product.wholesalePrice) return product.wholesalePrice;
@@ -167,6 +168,7 @@ const POS_DRAFT_KEY = "pos-draft-v1";
 type PosDraft = {
   cart: CartItem[];
   electricianId: string;
+  salespersonName?: string;
   warehouseId: string;
   priceLevel: PriceLevel;
   invoiceDiscount: number;
@@ -219,6 +221,8 @@ export default function POSPage() {
   const [warehouseId, setWarehouseId] = useState("");
   const [electricians, setElectricians] = useState<ElectricianOption[]>([]);
   const [electricianId, setElectricianId] = useState("");
+  const [salespersonName, setSalespersonName] = useState("");
+  const [staffNames, setStaffNames] = useState<string[]>([]);
   const [selectedCategory, setSelectedCategory] = useState("");
   const [selectedBrand, setSelectedBrand] = useState("");
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -272,7 +276,12 @@ export default function POSPage() {
   const [folioId, setFolioId] = useState("");
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<string>("cash");
   const [payingNow, setPayingNow] = useState(0);
+  const [printerMode, setPrinterMode] = useState<PrinterMode>("normal");
   const [draftReady, setDraftReady] = useState(false);
+
+  useEffect(() => {
+    setPrinterMode(getSavedPrinterMode());
+  }, []);
   const barcodeRef = useRef<HTMLInputElement>(null);
   const productSearchTimer = useRef<ReturnType<typeof setTimeout>>();
   const productQueryRef = useRef({ recipesOn, selectedCategory, selectedBrand });
@@ -300,6 +309,7 @@ export default function POSPage() {
     if (draft && !resumeHeld) {
       setCart(draft.cart || []);
       setElectricianId(draft.electricianId || "");
+      setSalespersonName(draft.salespersonName || "");
       if (draft.warehouseId) setWarehouseId(draft.warehouseId);
       if (draft.priceLevel) setPriceLevel(draft.priceLevel);
       setInvoiceDiscount(draft.invoiceDiscount || 0);
@@ -357,6 +367,7 @@ export default function POSPage() {
       });
       setCart(nextCart);
       setHeldResumeId(sale._id);
+      if (sale.salespersonName) setSalespersonName(sale.salespersonName);
       if (sale.table) setTableId(String(sale.table._id || sale.table));
       if (sale.warehouse) setWarehouseId(String(sale.warehouse._id || sale.warehouse));
       if (typeof sale.isVatBill === "boolean") setIncludeVat(sale.isVatBill);
@@ -379,6 +390,7 @@ export default function POSPage() {
       savePosDraft({
         cart,
         electricianId,
+        salespersonName,
         warehouseId,
         priceLevel,
         invoiceDiscount,
@@ -388,7 +400,7 @@ export default function POSPage() {
       });
     }, 400);
     return () => clearTimeout(timer);
-  }, [draftReady, cart, electricianId, warehouseId, priceLevel, invoiceDiscount, includeVat, selectedPaymentMethod, selectedCustomer]);
+  }, [draftReady, cart, electricianId, salespersonName, warehouseId, priceLevel, invoiceDiscount, includeVat, selectedPaymentMethod, selectedCustomer]);
 
   useEffect(() => {
     loadProducts();
@@ -405,7 +417,17 @@ export default function POSPage() {
         .then((r) => setElectricians(r.data.data || []))
         .catch(() => {});
     }
-  }, [partnersOn, loadProducts, loadHeld]);
+    authAPI.getUsers()
+      .then((r) => {
+        const names = (r.data.data || [])
+          .map((u: { name?: string }) => (u?.name || "").trim())
+          .filter(Boolean);
+        setStaffNames(Array.from(new Set(names)));
+      })
+      .catch(() => {
+        if (user?.name) setStaffNames([user.name]);
+      });
+  }, [partnersOn, loadProducts, loadHeld, user?.name]);
 
   useEffect(() => {
     miscAPI.getSettings().then((r) => {
@@ -648,19 +670,21 @@ export default function POSPage() {
   }, [payingNow, total]);
 
   const buildSalePayload = (billType: BillMode, isHeld = false, paymentLines?: PaymentLine[]) => {
-    const isEstimate = !vatEnabled || billType === "estimate";
-    const applyVat = vatEnabled && includeVat && !isEstimate;
+    const isWholesale = billType === "wholesale";
+    const isEstimate = !isWholesale && (!vatEnabled || billType === "estimate");
+    const applyVat = vatEnabled && includeVat && !isEstimate && !isWholesale;
     const activePayments = paymentLines ?? payments;
     const cashPaid = activePayments.filter((p) => p.method !== "credit").reduce((s, p) => s + (p.amount || 0), 0);
     const dueAmount = Math.max(0, total - cashPaid);
     return {
-      type: isEstimate ? "estimate" : "invoice",
+      type: isWholesale ? "wholesale" : isEstimate ? "estimate" : "invoice",
       status: isHeld ? "draft" : "completed",
       isHeld,
       customer: selectedCustomer?._id,
       customerName: selectedCustomer?.name,
       customerPhone: selectedCustomer?.phone,
       customerAddress: selectedCustomer?.address,
+      salespersonName: salespersonName.trim() || undefined,
       electrician: partnersOn ? electricianId || undefined : undefined,
       commissionTotal,
       items: cart.map((item) => {
@@ -716,7 +740,7 @@ export default function POSPage() {
   };
 
   const resetCart = () => {
-    setCart([]); setSelectedCustomer(null); setInvoiceDiscount(0); setElectricianId("");
+    setCart([]); setSelectedCustomer(null); setInvoiceDiscount(0); setElectricianId(""); setSalespersonName("");
     setPayments([{ method: "cash", amount: 0 }]); setShowPayment(false); setBillMode(null); setIncludeVat(vatEnabled); setSelectedPaymentMethod("cash"); setPayingNow(0);
     setHeldResumeId(null);
     setCustomerPanel(null); setNewCustomer(emptyNewCustomer());
@@ -789,7 +813,16 @@ export default function POSPage() {
     if (requiresCustomer && !selectedCustomer) {
       return toast.error("Select a customer for debtor / partial credit sales");
     }
-    const lines = buildCartPayments(total, payingNow, selectedPaymentMethod);
+    let effectiveTotal = total;
+    let effectivePaying = payingNow;
+    if (mode === "wholesale" && vatEnabled && includeVat) {
+      setIncludeVat(false);
+      effectiveTotal = foodAfterDiscount;
+      effectivePaying = selectedPaymentMethod === "credit" ? 0 : Math.min(payingNow, foodAfterDiscount);
+      if (payingNow >= total) effectivePaying = foodAfterDiscount;
+      setPayingNow(effectivePaying);
+    }
+    const lines = buildCartPayments(effectiveTotal, effectivePaying, selectedPaymentMethod);
     setBillMode(mode);
     setPayments(lines);
     setShowPayment(true);
@@ -798,6 +831,8 @@ export default function POSPage() {
   const startVatBill = () => beginBill("vat");
 
   const startEstimateBill = () => beginBill("estimate");
+
+  const startWholesaleBill = () => beginBill("wholesale");
 
   const handleBackPayment = () => {
     setShowPayment(false);
@@ -834,6 +869,8 @@ export default function POSPage() {
       const doc = res.data.data;
       if (billMode === "estimate") {
         toast.success(`Estimate ${doc.invoiceNumber} created!`);
+      } else if (billMode === "wholesale") {
+        toast.success(`Wholesale bill ${doc.invoiceNumber} created!`);
       } else {
         toast.success(
           doc.tokenNumber
@@ -858,7 +895,8 @@ export default function POSPage() {
           });
         }
       }
-      router.push(`/sales/${doc._id}/print`);
+      const waPhone = doc.customer?.phone || selectedCustomer?.phone || doc.customerPhone;
+      router.push(waPhone ? `/sales/${doc._id}/print?wa=1` : `/sales/${doc._id}/print`);
       resetCart();
     } catch (err: unknown) {
       const e = err as { response?: { data?: { message?: string } } };
@@ -1536,6 +1574,50 @@ export default function POSPage() {
                   required
                 />
               </div>
+              <div className="flex items-center justify-between gap-3 pb-3 border-b border-brand-100">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-brand-500 flex items-center gap-1.5">
+                    <Printer className="w-3.5 h-3.5" /> Printer Format
+                  </p>
+                  <p className="text-[11px] text-brand-400 mt-0.5">Choose Normal A4 or Thermal receipt printer</p>
+                </div>
+                <select
+                  value={printerMode}
+                  onChange={(e) => {
+                    const next = e.target.value as PrinterMode;
+                    setPrinterMode(next);
+                    savePrinterMode(next);
+                  }}
+                  className="input-field w-44 py-1.5 text-sm"
+                >
+                  <option value="normal">Normal (A4)</option>
+                  <option value="thermal_80">Thermal (80mm)</option>
+                  <option value="thermal_58">Thermal (58mm)</option>
+                </select>
+              </div>
+              <div className="flex items-center justify-between gap-3 pb-3 border-b border-brand-100">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-brand-500 flex items-center gap-1.5">
+                    <User className="w-3.5 h-3.5" /> Salesperson
+                  </p>
+                  <p className="text-[11px] text-brand-400 mt-0.5">Saved on the sale and printed on the bill</p>
+                </div>
+                <div className="w-44">
+                  <input
+                    type="text"
+                    list="pos-salesperson-list"
+                    value={salespersonName}
+                    onChange={(e) => setSalespersonName(e.target.value)}
+                    placeholder={user?.name || "Salesperson name"}
+                    className="input-field w-full py-1.5 text-sm"
+                  />
+                  <datalist id="pos-salesperson-list">
+                    {Array.from(new Set([...(user?.name ? [user.name] : []), ...staffNames])).map((name) => (
+                      <option key={name} value={name} />
+                    ))}
+                  </datalist>
+                </div>
+              </div>
               {partnersOn && (
               <div className="flex items-center justify-between gap-3 pb-3 border-b border-brand-100">
                 <div>
@@ -1819,7 +1901,7 @@ export default function POSPage() {
             </div>
 
             {!showPayment ? (
-              <div className={cn("order-5 grid gap-2", vatEnabled ? "grid-cols-2" : "grid-cols-1")}>
+              <div className={cn("order-5 grid gap-2", vatEnabled ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2")}>
                 {vatEnabled && (
                 <button
                   type="button"
@@ -1841,12 +1923,24 @@ export default function POSPage() {
                 >
                   <FileText className="w-4 h-4" /> {recipesOn ? "Hold / Estimate" : "Estimate Bill"}
                 </button>
+                <button
+                  type="button"
+                  onClick={startWholesaleBill}
+                  disabled={!cart.length || loading}
+                  className="btn-secondary flex items-center justify-center gap-2 py-2.5 text-sm"
+                >
+                  <Package className="w-4 h-4" /> Wholesale Bill
+                </button>
               </div>
             ) : (
               <div className="order-5 space-y-3">
                 <div className="flex items-center justify-between">
                   <p className="text-sm font-semibold text-brand-900">
-                    {billMode === "estimate" ? (recipesOn ? "Hold / Estimate" : "Estimate Bill") : (recipesOn ? "Bill" : "VAT Bill")}: Payment
+                    {billMode === "estimate"
+                      ? (recipesOn ? "Hold / Estimate" : "Estimate Bill")
+                      : billMode === "wholesale"
+                        ? "Wholesale Bill"
+                        : (recipesOn ? "Bill" : "VAT Bill")}: Payment
                   </p>
                   <span className="text-sm font-bold text-brand-800">{formatCurrency(total)}</span>
                 </div>
@@ -1872,7 +1966,13 @@ export default function POSPage() {
                   <button type="button" onClick={handleBackPayment} className="btn-secondary py-2.5">Back</button>
                   <button type="button" onClick={handleCheckout} disabled={loading} className="btn-accent flex items-center justify-center gap-2 py-2.5">
                     <Banknote className="w-4 h-4" />
-                    {loading ? "..." : billMode === "estimate" ? "Complete Estimate" : "Complete VAT Bill"}
+                    {loading
+                      ? "..."
+                      : billMode === "estimate"
+                        ? "Complete Estimate"
+                        : billMode === "wholesale"
+                          ? "Complete Wholesale Bill"
+                          : "Complete VAT Bill"}
                   </button>
                 </div>
               </div>

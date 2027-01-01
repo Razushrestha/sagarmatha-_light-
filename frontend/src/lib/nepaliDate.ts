@@ -73,6 +73,23 @@ export function formatBsDate(value?: string | Date | null): string {
   return `${parts.year}/${pad(parts.month)}/${pad(parts.date)}`;
 }
 
+/** DD/MM/YYYY in BS (e.g. 28/08/2083) for Mitti Date on Cash/Credit Memo */
+export function formatBsDmy(value?: string | Date | null): string {
+  const parts = bsParts(value);
+  if (!parts) return "";
+  return `${pad(parts.date)}/${pad(parts.month)}/${parts.year}`;
+}
+
+/** DD/MM/YYYY in AD (e.g. 14/12/2026) for Roman Date on Cash/Credit Memo */
+export function formatAdDmy(value?: string | Date | null): string {
+  if (!value) return "";
+  const date = typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? new Date(`${value}T12:00:00`)
+    : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
+}
+
 /** Busy/Tally-style BS date: 2083-04-08 */
 export function formatBsDash(value?: string | Date | null): string {
   const parts = bsParts(value);

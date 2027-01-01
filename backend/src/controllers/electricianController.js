@@ -101,7 +101,7 @@ exports.getCommission = async (req, res) => {
 
     const sales = await Sale.find({
       electrician: electrician._id,
-      type: { $in: ['invoice', 'estimate'] },
+      type: { $in: ['invoice', 'estimate', 'wholesale'] },
       status: { $nin: ['cancelled', 'draft'] },
       isHeld: { $ne: true },
     })
@@ -130,7 +130,7 @@ exports.receiveCommission = async (req, res) => {
 
     const sales = await Sale.find({
       electrician: electrician._id,
-      type: { $in: ['invoice', 'estimate'] },
+      type: { $in: ['invoice', 'estimate', 'wholesale'] },
       status: { $nin: ['cancelled', 'draft'] },
       isHeld: { $ne: true },
     })

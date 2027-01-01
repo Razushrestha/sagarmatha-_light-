@@ -4,6 +4,7 @@ const { applyTenantPlugin } = require('./plugins/tenantPlugin');
 
 const settingsSchema = new mongoose.Schema({
   companyName: { type: String, default: company.companyName },
+  companyShortName: { type: String, trim: true },
   companyLogo: { type: String },
   address: { type: String, default: company.address },
   phone: { type: String, default: company.phone },
@@ -18,6 +19,13 @@ const settingsSchema = new mongoose.Schema({
   fiscalYear: { type: String },
   cbmsEnabled: { type: Boolean, default: false },
   cbmsUrl: { type: String, trim: true },
+  whatsappEnabled: { type: Boolean, default: false },
+  whatsappAutoSendBill: { type: Boolean, default: true },
+  whatsappPhoneNumberId: { type: String, trim: true },
+  whatsappAccessToken: { type: String, trim: true },
+  whatsappApiVersion: { type: String, default: 'v21.0', trim: true },
+  whatsappTemplateName: { type: String, trim: true },
+  whatsappTemplateLang: { type: String, default: 'en_US', trim: true },
   currency: { type: String, default: 'NPR' },
   calendarType: { type: String, enum: ['bs', 'ad'], default: 'bs' },
   invoicePrefix: { type: String, default: 'INV' },

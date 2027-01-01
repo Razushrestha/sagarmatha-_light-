@@ -1,8 +1,13 @@
 const express = require('express');
+const multer = require('multer');
 const { protect, authorize, requireShopTenant } = require('../middleware/auth');
 const saleController = require('../controllers/saleController');
 
 const router = express.Router();
+const pdfUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 15 * 1024 * 1024 },
+});
 
 router.use(protect, requireShopTenant);
 
@@ -18,6 +23,7 @@ router.delete('/returns/:returnId', authorize('invoice:delete', 'invoice:create'
 router.get('/', authorize('invoice:read', 'pos:access'), saleController.getSales);
 router.post('/', authorize('invoice:create', 'pos:access'), saleController.createSale);
 router.get('/:id', authorize('invoice:read', 'pos:access'), saleController.getSale);
+router.post('/:id/whatsapp', authorize('invoice:read', 'pos:access', 'invoice:create'), pdfUpload.single('pdf'), saleController.sendSaleWhatsApp);
 router.post('/:id/convert', authorize('invoice:create', 'pos:access'), saleController.convertToSale);
 router.post('/:id/return', authorize('invoice:create', 'pos:access'), saleController.createReturn);
 router.post('/:id/split', authorize('pos:access', 'invoice:create'), saleController.splitSale);

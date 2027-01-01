@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Save, X } from "lucide-react";
+import { Save, X, CheckSquare } from "lucide-react";
 import { FormField, SelectField } from "@/components/ui/FormField";
-import { formatCurrency, cn } from "@/lib/utils";
+import { formatCurrency, formatDate, cn } from "@/lib/utils";
 import DateInput from "@/components/ui/DateInput";
 import { todayISO, toLocalISODate } from "@/lib/nepaliDate";
 
@@ -37,8 +37,10 @@ interface UnpaidPurchase {
   _id: string;
   invoiceNumber: string;
   total: number;
+  amountPaid?: number;
   amountDue: number;
   createdAt: string;
+  items?: Array<{ productName: string; quantity: number }>;
 }
 
 interface SupplierPaymentFormProps {
@@ -46,6 +48,7 @@ interface SupplierPaymentFormProps {
   accounts: AccountOption[];
   saving?: boolean;
   defaultSupplierId?: string;
+  defaultPurchaseId?: string;
   initialPayment?: {
     _id: string;
     paymentNumber?: string;
@@ -71,6 +74,19 @@ function safeNum(value: number | undefined | null, fallback = 0): number {
   return Number.isFinite(value) ? Number(value) : fallback;
 }
 
+function roundMoney(value: number): number {
+  return Math.round((Number(value) || 0) * 100) / 100;
+}
+
+function summarizeItems(items?: Array<{ productName: string; quantity: number }>): string {
+  if (!items || items.length === 0) return "";
+  const preview = items
+    .slice(0, 2)
+    .map((i) => `${i.productName} × ${i.quantity}`)
+    .join(", ");
+  return items.length > 2 ? `${preview} +${items.length - 2} more` : preview;
+}
+
 const cellInput = "w-full h-9 px-3 text-sm border border-brand-200 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-brand-900/10 focus:border-brand-400";
 
 export default function SupplierPaymentForm({
@@ -78,6 +94,7 @@ export default function SupplierPaymentForm({
   accounts,
   saving = false,
   defaultSupplierId = "",
+  defaultPurchaseId = "",
   initialPayment = null,
   onSubmit,
   onCancel,
@@ -142,58 +159,145 @@ export default function SupplierPaymentForm({
       .then((purchases) => {
         const list = purchases.map((p) => ({ ...p }));
         const allocMap: Record<string, number> = {};
-        for (const alloc of initialPayment?.purchaseAllocations || []) {
-          const purchaseRef = alloc.purchase;
-          const pid = typeof purchaseRef === "object" ? purchaseRef?._id : purchaseRef;
-          if (!pid) continue;
-          allocMap[pid] = alloc.amount;
-          const existing = list.find((p) => p._id === pid);
-          if (existing) {
-            existing.amountDue += alloc.amount;
-          } else if (typeof purchaseRef === "object") {
-            list.push({
-              _id: pid,
-              invoiceNumber: purchaseRef.invoiceNumber || pid,
-              total: purchaseRef.total || alloc.amount,
-              amountDue: (purchaseRef.amountDue || 0) + alloc.amount,
-              createdAt: purchaseRef.createdAt || new Date().toISOString(),
-            });
+        if (initialPayment?.purchaseAllocations?.length) {
+          for (const alloc of initialPayment.purchaseAllocations) {
+            const purchaseRef = alloc.purchase;
+            const pid = typeof purchaseRef === "object" ? purchaseRef?._id : purchaseRef;
+            if (!pid) continue;
+            allocMap[pid] = alloc.amount;
+            const existing = list.find((p) => p._id === pid);
+            if (existing) {
+              existing.amountDue = roundMoney(existing.amountDue + alloc.amount);
+            } else if (typeof purchaseRef === "object") {
+              list.push({
+                _id: pid,
+                invoiceNumber: purchaseRef.invoiceNumber || pid,
+                total: purchaseRef.total || alloc.amount,
+                amountDue: roundMoney((purchaseRef.amountDue || 0) + alloc.amount),
+                createdAt: purchaseRef.createdAt || new Date().toISOString(),
+              });
+            }
+          }
+        } else if (defaultPurchaseId) {
+          const target = list.find((p) => p._id === defaultPurchaseId);
+          if (target && target.amountDue > 0) {
+            const due = roundMoney(target.amountDue);
+            allocMap[target._id] = due;
+            setAmount(due);
           }
         }
         setUnpaidPurchases(list);
         setAllocations(allocMap);
       })
       .finally(() => setLoadingPurchases(false));
-  }, [supplierId, initialPayment, loadUnpaidPurchases]);
+  }, [supplierId, initialPayment, defaultPurchaseId, loadUnpaidPurchases]);
 
   const selectedSupplier = suppliers.find((s) => s._id === supplierId);
   const selectedAccount = paymentAccounts.find((a) => a._id === paidFromAccount);
   const isBankAccount = (selectedAccount?.name || "").toLowerCase().includes("bank");
   const discountAmount = includeDiscount ? safeNum(discount) : 0;
   const taxAmount = includeTax ? safeNum(taxDeducted) : 0;
-  const totalSettlement = safeNum(amount) + discountAmount + taxAmount;
+  const totalSettlement = roundMoney(safeNum(amount) + discountAmount + taxAmount);
 
-  const updateAllocation = (purchaseId: string, value: number) => {
-    setAllocations((prev) => ({ ...prev, [purchaseId]: Math.max(0, value) }));
+  const allocatedEntries = Object.entries(allocations).filter(([, amt]) => safeNum(amt) > 0);
+  const totalAllocated = roundMoney(allocatedEntries.reduce((s, [, amt]) => s + safeNum(amt), 0));
+  const unallocated = roundMoney(totalSettlement - totalAllocated);
+  const overAllocated = totalAllocated > totalSettlement + 0.01;
+  const allSelected =
+    unpaidPurchases.length > 0 &&
+    unpaidPurchases.every((p) => Math.abs((allocations[p._id] || 0) - p.amountDue) < 0.01);
+
+  const syncAmountFromAllocations = (nextAllocations: Record<string, number>) => {
+    const nextTotal = roundMoney(
+      Object.values(nextAllocations).reduce((s, v) => s + safeNum(v), 0)
+    );
+    setAmount(Math.max(0, roundMoney(nextTotal - discountAmount - taxAmount)));
+  };
+
+  const updateAllocation = (purchaseId: string, rawValue: number) => {
+    const purchase = unpaidPurchases.find((p) => p._id === purchaseId);
+    const maxDue = purchase ? roundMoney(purchase.amountDue) : Infinity;
+    const clamped = roundMoney(Math.min(Math.max(0, safeNum(rawValue)), maxDue));
+    const next = { ...allocations, [purchaseId]: clamped };
+    if (clamped <= 0) delete next[purchaseId];
+    setAllocations(next);
+    syncAmountFromAllocations(next);
+  };
+
+  const toggleBillSelection = (purchase: UnpaidPurchase) => {
+    const current = safeNum(allocations[purchase._id]);
+    const next = { ...allocations };
+    if (current > 0) {
+      delete next[purchase._id];
+    } else {
+      next[purchase._id] = roundMoney(purchase.amountDue);
+    }
+    setAllocations(next);
+    syncAmountFromAllocations(next);
+  };
+
+  const toggleAllBills = () => {
+    if (allSelected) {
+      setAllocations({});
+      setAmount(0);
+      return;
+    }
+    const next: Record<string, number> = {};
+    for (const p of unpaidPurchases) {
+      if (p.amountDue > 0) next[p._id] = roundMoney(p.amountDue);
+    }
+    setAllocations(next);
+    syncAmountFromAllocations(next);
+  };
+
+  const autoAllocateOldest = () => {
+    const sorted = [...unpaidPurchases].sort(
+      (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+    );
+    let remaining = totalSettlement;
+    const next: Record<string, number> = {};
+    for (const p of sorted) {
+      if (remaining <= 0.005) break;
+      const alloc = roundMoney(Math.min(remaining, p.amountDue));
+      if (alloc > 0) {
+        next[p._id] = alloc;
+        remaining = roundMoney(remaining - alloc);
+      }
+    }
+    setAllocations(next);
+  };
+
+  const handleAmountChange = (nextAmount: number) => {
+    const clean = Math.max(0, safeNum(nextAmount));
+    setAmount(clean);
+    if (allocatedEntries.length === 1) {
+      const [onlyId] = allocatedEntries[0];
+      const bill = unpaidPurchases.find((p) => p._id === onlyId);
+      if (bill) {
+        const nextSettlement = roundMoney(clean + discountAmount + taxAmount);
+        const clamped = roundMoney(Math.min(bill.amountDue, nextSettlement));
+        setAllocations(clamped > 0 ? { [onlyId]: clamped } : {});
+      }
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!supplierId || !paidFromAccount || safeNum(amount) <= 0) return;
+    if (!supplierId || !paidFromAccount || safeNum(amount) <= 0 || overAllocated) return;
     if (isBankAccount && !bankName.trim()) return;
 
     const purchaseAllocations = Object.entries(allocations)
       .filter(([, amt]) => amt > 0)
-      .map(([purchase, allocAmount]) => ({ purchase, amount: allocAmount }));
+      .map(([purchase, allocAmount]) => ({ purchase, amount: roundMoney(allocAmount) }));
 
     onSubmit({
       supplier: supplierId,
       voucherDate,
       paidFromAccount,
       bankName: isBankAccount ? bankName.trim() : "",
-      amount: safeNum(amount),
-      discount: discountAmount,
-      taxDeducted: taxAmount,
+      amount: roundMoney(safeNum(amount)),
+      discount: roundMoney(discountAmount),
+      taxDeducted: roundMoney(taxAmount),
       narration,
       purchaseAllocations,
     });
@@ -212,7 +316,7 @@ export default function SupplierPaymentForm({
         </button>
         <div className="flex items-start justify-between gap-8 pr-10">
           <div>
-            <p className="text-[11px] uppercase tracking-[0.18em] text-brand-300 font-medium">Payment Voucher</p>
+            <p className="text-[11px] uppercase tracking-[0.18em] text-brand-300 font-medium">Bill-Wise Payment Voucher</p>
             <h3 className="text-xl font-semibold mt-1">{initialPayment ? "Edit Payment to Supplier" : "Payment to Supplier"}</h3>
           </div>
           <div className="text-right shrink-0">
@@ -282,46 +386,147 @@ export default function SupplierPaymentForm({
       </div>
 
       <div className="px-6 py-4 flex-1 min-h-0 overflow-y-auto">
-        <p className="text-xs font-semibold uppercase tracking-wide text-brand-500 mb-3">Payment Against Purchases</p>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <p className="text-xs font-semibold uppercase tracking-wide text-brand-500">
+            Select Bills to Pay (Bill-Wise Allocation)
+          </p>
+          {unpaidPurchases.length > 0 && (
+            <div className="flex items-center gap-2">
+              {totalSettlement > 0 && Math.abs(totalAllocated - totalSettlement) > 0.01 && (
+                <button
+                  type="button"
+                  onClick={autoAllocateOldest}
+                  className="text-xs font-medium text-brand-700 hover:text-brand-900 px-2.5 py-1 rounded-md border border-brand-200 bg-white hover:bg-brand-50"
+                >
+                  Auto-allocate (Oldest First)
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={toggleAllBills}
+                className="text-xs font-medium text-brand-700 hover:text-brand-900 px-2.5 py-1 rounded-md border border-brand-200 bg-white hover:bg-brand-50 inline-flex items-center gap-1"
+              >
+                <CheckSquare className="w-3.5 h-3.5" />
+                {allSelected ? "Clear All" : "Pay All Bills"}
+              </button>
+            </div>
+          )}
+        </div>
+
         {loadingPurchases ? (
           <div className="h-24 bg-brand-50 rounded-lg animate-pulse" />
         ) : !supplierId ? (
-          <p className="text-sm text-brand-400 py-6 text-center border border-dashed border-brand-200 rounded-lg">Select a supplier to view unpaid purchases</p>
+          <p className="text-sm text-brand-400 py-6 text-center border border-dashed border-brand-200 rounded-lg">Select a supplier to view unpaid bills</p>
         ) : unpaidPurchases.length === 0 ? (
-          <p className="text-sm text-brand-400 py-6 text-center border border-dashed border-brand-200 rounded-lg">No unpaid purchases for this supplier</p>
+          <p className="text-sm text-brand-400 py-6 text-center border border-dashed border-brand-200 rounded-lg">No unpaid bills for this supplier</p>
         ) : (
           <div className="border border-brand-200 rounded-xl overflow-hidden overflow-x-auto">
-            <table className="w-full min-w-[520px] text-sm">
+            <table className="w-full min-w-[600px] text-sm">
               <thead>
                 <tr className="bg-brand-800 text-white text-[11px] uppercase tracking-wider">
-                  <th className="px-3 py-2.5 text-left font-semibold">Purchase No.</th>
+                  <th className="px-3 py-2.5 text-center w-10">
+                    <input
+                      type="checkbox"
+                      checked={allSelected}
+                      onChange={toggleAllBills}
+                      aria-label="Select all bills"
+                      className="rounded border-white/40 text-brand-900"
+                    />
+                  </th>
+                  <th className="px-3 py-2.5 text-left font-semibold">Bill / PO No.</th>
+                  <th className="px-3 py-2.5 text-left font-semibold">Date</th>
                   <th className="px-3 py-2.5 text-right font-semibold">Total</th>
+                  <th className="px-3 py-2.5 text-right font-semibold">Paid</th>
                   <th className="px-3 py-2.5 text-right font-semibold">Due</th>
-                  <th className="px-3 py-2.5 text-right font-semibold">Allocate</th>
+                  <th className="px-3 py-2.5 text-right font-semibold">Pay Now</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-brand-100 bg-white">
-                {unpaidPurchases.map((p) => (
-                  <tr key={p._id} className="hover:bg-brand-50/40">
-                    <td className="px-3 py-2.5 font-medium text-brand-800">{p.invoiceNumber}</td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">{formatCurrency(p.total)}</td>
-                    <td className="px-3 py-2.5 text-right tabular-nums text-brand-700">{formatCurrency(p.amountDue)}</td>
-                    <td className="px-3 py-2">
-                      <input
-                        type="number"
-                        min={0}
-                        max={p.amountDue}
-                        step="any"
-                        value={allocations[p._id] || ""}
-                        onChange={(e) => updateAllocation(p._id, Number(e.target.value))}
-                        className={cn(cellInput, "text-right w-28 ml-auto")}
-                        placeholder="0"
-                      />
-                    </td>
-                  </tr>
-                ))}
+                {unpaidPurchases.map((p) => {
+                  const allocVal = safeNum(allocations[p._id]);
+                  const isSelected = allocVal > 0;
+                  const paidSoFar = Math.max(0, roundMoney(p.total - p.amountDue));
+                  const itemsSummary = summarizeItems(p.items);
+                  return (
+                    <tr
+                      key={p._id}
+                      className={cn(
+                        "transition-colors",
+                        isSelected ? "bg-brand-50/70" : "hover:bg-brand-50/40"
+                      )}
+                    >
+                      <td className="px-3 py-2.5 text-center">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleBillSelection(p)}
+                          aria-label={`Select ${p.invoiceNumber}`}
+                          className="rounded border-brand-300 text-brand-900 cursor-pointer"
+                        />
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <div className="font-medium text-brand-800">{p.invoiceNumber}</div>
+                        {itemsSummary && (
+                          <div className="text-[11px] text-brand-500 truncate max-w-[220px]" title={itemsSummary}>
+                            {itemsSummary}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5 text-xs text-brand-600 whitespace-nowrap">
+                        {formatDate(p.createdAt)}
+                      </td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{formatCurrency(p.total)}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums text-brand-500">{formatCurrency(paidSoFar)}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-brand-800">{formatCurrency(p.amountDue)}</td>
+                      <td className="px-3 py-2">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <input
+                            type="number"
+                            min={0}
+                            max={p.amountDue}
+                            step="any"
+                            value={allocVal || ""}
+                            onChange={(e) => updateAllocation(p._id, Number(e.target.value))}
+                            className={cn(cellInput, "text-right w-28")}
+                            placeholder="0"
+                          />
+                          {Math.abs(allocVal - p.amountDue) > 0.01 && (
+                            <button
+                              type="button"
+                              onClick={() => updateAllocation(p._id, p.amountDue)}
+                              className="text-[11px] font-medium px-2 h-9 rounded-md border border-brand-200 bg-white hover:bg-brand-100 text-brand-700"
+                              title="Pay full due amount for this bill"
+                            >
+                              Full
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
+            <div className="px-4 py-2.5 bg-brand-50/70 border-t border-brand-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <span className="text-brand-600">
+                Selected bills: <strong className="text-brand-900">{allocatedEntries.length}</strong> of {unpaidPurchases.length}
+              </span>
+              <div className="flex flex-wrap items-center gap-4">
+                <span className="text-brand-600">
+                  Allocated: <strong className={overAllocated ? "text-red-600" : "text-brand-900"}>{formatCurrency(totalAllocated)}</strong>
+                </span>
+                {unallocated > 0.01 && (
+                  <span className="text-amber-700">
+                    Unallocated: <strong>{formatCurrency(unallocated)}</strong>
+                  </span>
+                )}
+                {overAllocated && (
+                  <span className="text-red-600 font-medium">
+                    Allocated amount exceeds Total Settlement ({formatCurrency(totalSettlement)})
+                  </span>
+                )}
+              </div>
+            </div>
           </div>
         )}
 
@@ -367,7 +572,7 @@ export default function SupplierPaymentForm({
                 min={0}
                 step="any"
                 value={amount || ""}
-                onChange={(e) => setAmount(safeNum(Number(e.target.value)))}
+                onChange={(e) => handleAmountChange(Number(e.target.value))}
                 className={cn(cellInput, "text-lg font-semibold")}
                 placeholder="0.00"
               />
@@ -400,7 +605,7 @@ export default function SupplierPaymentForm({
         </button>
         <button
           type="submit"
-          disabled={saving || !supplierId || !paidFromAccount || safeNum(amount) <= 0 || (isBankAccount && !bankName.trim())}
+          disabled={saving || !supplierId || !paidFromAccount || safeNum(amount) <= 0 || overAllocated || (isBankAccount && !bankName.trim())}
           className={cn("btn-primary flex items-center gap-2 h-10 px-8", saving && "opacity-70")}
         >
           <Save className="w-4 h-4" />

@@ -7,7 +7,8 @@ import DashboardLayout from "@/components/layout/DashboardLayout";
 import PageHeader from "@/components/ui/PageHeader";
 import { FormField, SelectField } from "@/components/ui/FormField";
 import { FormGrid, FormActions } from "@/components/ui/FormLayout";
-import { customerAPI } from "@/lib/api";
+import { customerAPI, miscAPI } from "@/lib/api";
+import { COMPANY } from "@/lib/company";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
 import { ArrowLeft, User, CreditCard, CheckCircle2, Printer, ArrowDownCircle } from "lucide-react";
 import toast from "react-hot-toast";
@@ -17,7 +18,7 @@ import {
   printAccountLedger,
 } from "@/lib/ledgerStatement";
 import AccountLedgerTable from "@/components/ledger/AccountLedgerTable";
-import { formatAdSlash, formatBsDash, todayISO } from "@/lib/nepaliDate";
+import { todayISO } from "@/lib/nepaliDate";
 import DateInput from "@/components/ui/DateInput";
 
 interface Customer {
@@ -68,16 +69,23 @@ function buildLedger(sales: SaleRow[], payments: PaymentRow[]): StatementLine[] 
     debit: s.total,
     credit: 0,
   }));
-  const payLines: StatementLine[] = payments.map((p) => ({
-    key: `pay-${p._id}`,
-    date: p.voucherDate || p.createdAt,
-    particulars: (p.method || "Cash").replace(/^./, (c) => c.toUpperCase()),
-    voucherNo: p.reference || "",
-    refNo: p.reference || "",
-    vchType: p.type === "refund" ? "Refund" : "Receipt",
-    debit: p.type === "refund" ? p.amount : 0,
-    credit: p.type === "refund" ? 0 : p.amount,
-  }));
+  const payLines: StatementLine[] = [...payments]
+    .sort((a, b) => new Date(a.voucherDate || a.createdAt).getTime() - new Date(b.voucherDate || b.createdAt).getTime())
+    .map((p, index) => {
+      const isRefund = p.type === "refund";
+      const autoNo = `RCV${String(index + 1).padStart(3, "0")}`;
+      const voucherNo = p.reference && /^(RCV|PV|CRN)/i.test(p.reference) ? p.reference : autoNo;
+      return {
+        key: `pay-${p._id}`,
+        date: p.voucherDate || p.createdAt,
+        particulars: (p.method || "Cash").replace(/^./, (c) => c.toUpperCase()),
+        voucherNo,
+        refNo: p.reference && p.reference !== voucherNo ? p.reference : "",
+        vchType: isRefund ? "Refund" : "Receipt",
+        debit: isRefund ? p.amount : 0,
+        credit: isRefund ? 0 : p.amount,
+      };
+    });
   return [...saleLines, ...payLines].sort(
     (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
   );
@@ -101,6 +109,7 @@ export default function CustomerDetailPage() {
   const [refundReference, setRefundReference] = useState("");
   const [voucherDate, setVoucherDate] = useState(todayISO());
   const [saving, setSaving] = useState(false);
+  const [companyName, setCompanyName] = useState(COMPANY.name);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -121,6 +130,13 @@ export default function CustomerDetailPage() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    miscAPI.getSettings().then((r) => {
+      const name = r.data?.data?.companyName;
+      if (name) setCompanyName(name);
+    }).catch(() => {});
+  }, []);
 
   const handlePayment = async (e: React.FormEvent, payFull = false) => {
     e.preventDefault();
@@ -192,6 +208,7 @@ export default function CustomerDetailPage() {
     printAccountLedger(
       `${customer.name} Ledger`,
       buildAccountLedgerHtml({
+        companyName,
         partyName: customer.name,
         accountGroup: "Sundry Debtors",
         book: "receivable",
@@ -399,18 +416,7 @@ export default function CustomerDetailPage() {
       </div>
 
       <div className="card overflow-hidden mt-6">
-        <div className="px-5 py-4 border-b border-brand-100 flex items-center justify-between gap-3">
-          <div>
-            <p className="text-sm font-bold uppercase tracking-wide text-brand-900">{customer.name} A/C</p>
-            <p className="text-xs text-brand-500">Sundry Debtors</p>
-            {ledgerLines.length > 0 && (
-              <p className="text-xs text-brand-400 mt-1">
-                {formatAdSlash(ledgerLines[0].date)} to {formatAdSlash(ledgerLines[ledgerLines.length - 1].date)}
-                {" · "}
-                {formatBsDash(ledgerLines[0].date)} to {formatBsDash(ledgerLines[ledgerLines.length - 1].date)}
-              </p>
-            )}
-          </div>
+        <div className="px-5 py-3 border-b border-brand-100 flex justify-end">
           <button
             type="button"
             onClick={handlePrintPayments}
@@ -422,6 +428,9 @@ export default function CustomerDetailPage() {
         </div>
         <AccountLedgerTable
           book="receivable"
+          companyName={companyName}
+          partyName={customer.name}
+          accountGroup="Sundry Debtors"
           lines={ledgerLines}
           opening={openingBalance}
           closing={closingBalance}

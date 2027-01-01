@@ -20,14 +20,21 @@ import {
   buildAccountLedgerHtml,
   printAccountLedger,
 } from "@/lib/ledgerStatement";
+import {
+  buildPurchaseBillHtml,
+  printPurchaseBill,
+  PurchaseBillPayment,
+} from "@/lib/purchaseBill";
 import AccountLedgerTable from "@/components/ledger/AccountLedgerTable";
-import { formatAdSlash, formatBsDash } from "@/lib/nepaliDate";
+import { COMPANY } from "@/lib/company";
 
 interface Supplier {
   _id: string;
   name: string;
   company?: string;
   phone: string;
+  address?: string;
+  pan?: string;
   contactPerson?: string;
   totalPurchases: number;
   totalPaid: number;
@@ -38,6 +45,8 @@ interface Supplier {
 interface Purchase {
   _id: string;
   invoiceNumber: string;
+  subtotal?: number;
+  freightCost?: number;
   total: number;
   amountPaid: number;
   amountDue: number;
@@ -52,6 +61,12 @@ interface Purchase {
   discount?: number;
   vatAmount?: number;
   otherCosts?: number;
+  payments?: Array<{
+    method?: string;
+    amount: number;
+    reference?: string;
+    date?: string;
+  }>;
   items: Array<{
     product: string | { _id: string };
     productName: string;
@@ -59,6 +74,7 @@ interface Purchase {
     unitPrice: number;
     discount?: number;
     vatRate?: number;
+    vatAmount?: number;
     subtotal: number;
   }>;
 }
@@ -121,6 +137,13 @@ export default function SupplierDetailPage() {
   const [loading, setLoading] = useState(true);
   const [showPayModal, setShowPayModal] = useState(false);
   const [editingPayment, setEditingPayment] = useState<SupplierPayment | null>(null);
+  const [payingPurchaseId, setPayingPurchaseId] = useState<string>("");
+  const [companyInfo, setCompanyInfo] = useState<{ name?: string; address?: string; phone?: string; vatNumber?: string; pan?: string }>({
+    name: COMPANY.name,
+    address: COMPANY.address,
+    phone: COMPANY.phone,
+    vatNumber: COMPANY.vatNumber,
+  });
 
   const [products, setProducts] = useState<Array<{ _id: string; name: string; sku?: string; purchasePrice: number; currentStock?: number; unit?: { name?: string; symbol?: string } }>>([]);
   const [warehouses, setWarehouses] = useState<Array<{ _id: string; name: string }>>([]);
@@ -164,6 +187,17 @@ export default function SupplierDetailPage() {
     productAPI.getAll().then((r) => setProducts(r.data.data));
     miscAPI.getWarehouses().then((r) => setWarehouses(r.data.data));
     accountingAPI.getAccounts().then((r) => setAccounts(r.data.data || []));
+    miscAPI.getSettings().then((r) => {
+      if (r.data?.data) {
+        setCompanyInfo({
+          name: r.data.data.companyName || COMPANY.name,
+          address: r.data.data.address || COMPANY.address,
+          phone: r.data.data.phone || COMPANY.phone,
+          vatNumber: r.data.data.vatNumber || r.data.data.pan || COMPANY.vatNumber,
+          pan: r.data.data.pan,
+        });
+      }
+    }).catch(() => {});
   }, [loadData]);
 
   const saveBlob = async (request: Promise<{ data: Blob }>, fallbackName: string) => {
@@ -390,6 +424,7 @@ export default function SupplierDetailPage() {
       }
       setShowPayModal(false);
       setEditingPayment(null);
+      setPayingPurchaseId("");
       loadData();
       setTab("payments");
     } catch (err: unknown) {
@@ -403,12 +438,19 @@ export default function SupplierDetailPage() {
   const openEditPayment = async (paymentId: string) => {
     try {
       const res = await supplierAPI.getPayment(paymentId);
+      setPayingPurchaseId("");
       setEditingPayment(res.data.data);
       setShowPayModal(true);
     } catch (err: unknown) {
       const error = err as { response?: { data?: { message?: string } } };
       toast.error(error.response?.data?.message || "Failed to load payment");
     }
+  };
+
+  const openPayForBill = (purchaseId: string) => {
+    setEditingPayment(null);
+    setPayingPurchaseId(purchaseId);
+    setShowPayModal(true);
   };
 
   const handleDeletePayment = async (p: SupplierPayment) => {
@@ -434,19 +476,40 @@ export default function SupplierDetailPage() {
       vchType: "Purchase",
       debit: pur.debit ?? 0,
       credit: pur.credit ?? pur.total ?? 0,
+      items: (pur.items || []).map((i) => ({
+        productName: i.productName,
+        quantity: i.quantity,
+        unitPrice: i.unitPrice,
+        subtotal: i.subtotal,
+      })),
     }));
-    const paymentLines: LedgerLine[] = payments.map((pay) => ({
-      key: `pay-${pay._id}`,
-      kind: "payment" as const,
-      paymentId: pay._id,
-      date: pay.voucherDate || pay.createdAt,
-      particulars: pay.bankName || pay.paidFromAccount?.name || "Bank",
-      voucherNo: pay.paymentNumber,
-      refNo: (pay.narration || "").trim(),
-      vchType: "Payment",
-      debit: pay.debit ?? pay.total ?? 0,
-      credit: pay.credit ?? 0,
-    }));
+    const paymentLines: LedgerLine[] = payments.map((pay) => {
+      const billAllocations = (pay.purchaseAllocations || [])
+        .filter((a) => (Number(a.amount) || 0) > 0)
+        .map((a) => {
+          const ref = a.purchase;
+          const inv =
+            typeof ref === "object"
+              ? ref?.invoiceNumber || ""
+              : purchases.find((p) => p._id === ref)?.invoiceNumber || "";
+          return inv ? { invoiceNumber: inv, amount: a.amount } : null;
+        })
+        .filter((x): x is { invoiceNumber: string; amount: number } => Boolean(x));
+
+      return {
+        key: `pay-${pay._id}`,
+        kind: "payment" as const,
+        paymentId: pay._id,
+        date: pay.voucherDate || pay.createdAt,
+        particulars: pay.bankName || pay.paidFromAccount?.name || "Bank",
+        voucherNo: pay.paymentNumber,
+        refNo: (pay.narration || "").trim(),
+        vchType: "Payment",
+        debit: pay.debit ?? pay.total ?? 0,
+        credit: pay.credit ?? 0,
+        billAllocations,
+      };
+    });
     const returnLines: LedgerLine[] = returns.map((ret) => ({
       key: `ret-${ret._id}`,
       kind: "return" as const,
@@ -469,6 +532,7 @@ export default function SupplierDetailPage() {
     printAccountLedger(
       `${supplier?.name || "Supplier"} Ledger`,
       buildAccountLedgerHtml({
+        companyName: companyInfo.name || COMPANY.name,
         partyName: supplier?.name || "Supplier",
         accountGroup: "Sundry Creditors",
         book: "payable",
@@ -485,38 +549,72 @@ export default function SupplierDetailPage() {
   const printHistory = printFullLedger;
 
   const printPurchase = (p: Purchase) => {
-    const lines: StatementLine[] = [{
-      date: p.createdAt,
-      particulars: "Purchase",
-      voucherNo: p.invoiceNumber,
-      refNo: (p.notes || p.terms || "").trim(),
-      vchType: "Purchase",
-      debit: 0,
-      credit: p.total,
-    }];
-    if (p.amountPaid > 0) {
-      lines.push({
-        date: p.createdAt,
-        particulars: "Bank",
-        voucherNo: p.invoiceNumber,
-        vchType: "Payment",
-        debit: p.amountPaid,
-        credit: 0,
+    const billPayments: PurchaseBillPayment[] = [];
+    const seenRefs = new Set<string>();
+
+    for (const pay of p.payments || []) {
+      if ((Number(pay.amount) || 0) <= 0) continue;
+      if (pay.reference) seenRefs.add(pay.reference);
+      billPayments.push({
+        date: pay.date || p.createdAt,
+        reference: pay.reference || p.invoiceNumber,
+        method: pay.method,
+        amount: pay.amount,
       });
     }
-    const closing = p.amountDue;
-    const opening = closing - payableNet(lines);
-    printAccountLedger(
+
+    for (const pay of payments) {
+      if (seenRefs.has(pay.paymentNumber)) continue;
+      const alloc = (pay.purchaseAllocations || []).find((a) => {
+        const pid = typeof a.purchase === "object" ? a.purchase?._id : a.purchase;
+        return pid === p._id;
+      });
+      if (alloc && alloc.amount > 0) {
+        billPayments.push({
+          date: pay.voucherDate || pay.createdAt,
+          reference: pay.paymentNumber,
+          method: pay.paidFromAccount?.name || "Payment",
+          bankName: pay.bankName,
+          amount: alloc.amount,
+        });
+      }
+    }
+
+    const warehouseName =
+      typeof p.warehouse === "object"
+        ? p.warehouse?.name
+        : warehouses.find((w) => w._id === p.warehouse)?.name;
+
+    printPurchaseBill(
       p.invoiceNumber,
-      buildAccountLedgerHtml({
-        partyName: supplier?.name || "Supplier",
-        accountGroup: "Sundry Creditors",
-        book: "payable",
-        periodFrom: p.createdAt,
-        periodTo: p.createdAt,
-        lines,
-        opening,
-        closing,
+      buildPurchaseBillHtml({
+        company: companyInfo,
+        supplier: {
+          name: supplier?.name || "Supplier",
+          company: supplier?.company,
+          phone: supplier?.phone,
+          address: supplier?.address,
+          pan: supplier?.pan,
+        },
+        purchase: {
+          invoiceNumber: p.invoiceNumber,
+          createdAt: p.createdAt,
+          status: p.status,
+          notes: p.notes,
+          terms: p.terms,
+          supplierBillNo: p.supplierBillNo,
+          warehouseName,
+          subtotal: p.subtotal,
+          discount: p.discount,
+          freightCost: p.freightCost,
+          otherCosts: p.otherCosts,
+          vatAmount: p.vatAmount,
+          total: p.total,
+          amountPaid: p.amountPaid,
+          amountDue: p.amountDue,
+          items: p.items || [],
+          payments: billPayments,
+        },
       })
     );
   };
@@ -598,7 +696,7 @@ export default function SupplierDetailPage() {
                 >
                   <Printer className="w-4 h-4" /> Print
                 </button>
-                <button type="button" onClick={() => { setEditingPayment(null); setShowPayModal(true); }} className="btn-primary flex items-center gap-2">
+                <button type="button" onClick={() => { setEditingPayment(null); setPayingPurchaseId(""); setShowPayModal(true); }} className="btn-primary flex items-center gap-2">
                   <Plus className="w-4 h-4" /> New Payment to Supplier
                 </button>
               </>
@@ -693,9 +791,28 @@ export default function SupplierDetailPage() {
                     No purchases yet
                   </td>
                 </tr>
-              ) : purchases.map((p) => (
+              ) : purchases.map((p) => {
+                const payStatus = p.status === "cancelled"
+                  ? "Cancelled"
+                  : p.amountDue <= 0.005
+                  ? "Paid"
+                  : p.amountPaid > 0.005
+                  ? "Partial"
+                  : "Unpaid";
+                const itemPreview = (p.items || [])
+                  .slice(0, 2)
+                  .map((i) => `${i.productName} × ${i.quantity}`)
+                  .join(", ");
+                return (
                 <tr key={p._id} className="hover:bg-brand-50/50">
-                  <td className="table-cell font-medium text-brand-700">{p.invoiceNumber}</td>
+                  <td className="table-cell">
+                    <div className="font-medium text-brand-700">{p.invoiceNumber}</div>
+                    {p.items?.length > 0 && (
+                      <div className="text-xs text-gray-500 truncate max-w-[240px]" title={p.items.map((i) => `${i.productName} × ${i.quantity}`).join(", ")}>
+                        {itemPreview}{p.items.length > 2 ? ` +${p.items.length - 2} more` : ""}
+                      </div>
+                    )}
+                  </td>
                   <td className="table-cell font-medium">{formatCurrency(p.total)}</td>
                   <td className="table-cell">{formatCurrency(p.amountPaid)}</td>
                   <td className="table-cell">
@@ -703,10 +820,32 @@ export default function SupplierDetailPage() {
                       {formatCurrency(p.amountDue)}
                     </span>
                   </td>
-                  <td className="table-cell"><span className="badge capitalize">{p.status}</span></td>
+                  <td className="table-cell">
+                    <span className={`badge ${
+                      payStatus === "Paid"
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                        : payStatus === "Partial"
+                        ? "bg-amber-50 text-amber-700 border-amber-200"
+                        : payStatus === "Unpaid"
+                        ? "bg-red-50 text-red-700 border-red-200"
+                        : ""
+                    }`}>
+                      {payStatus}
+                    </span>
+                  </td>
                   <td className="table-cell text-gray-500">{formatDateTime(p.createdAt)}</td>
                   <td className="table-cell text-right">
                     <div className="inline-flex items-center justify-end gap-1">
+                      {p.amountDue > 0.005 && p.status !== "cancelled" && (
+                        <button
+                          type="button"
+                          onClick={() => openPayForBill(p._id)}
+                          className="btn-primary text-xs py-1 px-2 inline-flex items-center gap-1"
+                          title={`Pay ${p.invoiceNumber}`}
+                        >
+                          <Banknote className="w-3.5 h-3.5" /> Pay
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => printPurchase(p)}
@@ -731,7 +870,7 @@ export default function SupplierDetailPage() {
                     </div>
                   </td>
                 </tr>
-              ))}
+              );})}
             </tbody>
           </table>
           </div>
@@ -740,19 +879,11 @@ export default function SupplierDetailPage() {
 
       {tab === "payments" && (
         <div className="card overflow-hidden">
-          <div className="px-5 py-4 border-b border-brand-100">
-            <p className="text-sm font-bold uppercase tracking-wide text-brand-900">{supplier.name} A/C</p>
-            <p className="text-xs text-brand-500">Sundry Creditors</p>
-            {paymentLedgerRows.length > 0 && (
-              <p className="text-xs text-brand-400 mt-1">
-                {formatAdSlash(paymentLedgerRows[0].date)} to {formatAdSlash(paymentLedgerRows[paymentLedgerRows.length - 1].date)}
-                {" · "}
-                {formatBsDash(paymentLedgerRows[0].date)} to {formatBsDash(paymentLedgerRows[paymentLedgerRows.length - 1].date)}
-              </p>
-            )}
-          </div>
           <AccountLedgerTable
             book="payable"
+            companyName={COMPANY.name}
+            partyName={supplier.name}
+            accountGroup="Sundry Creditors"
             lines={paymentLedgerRows}
             opening={(supplier.outstanding || 0) - payableNet(paymentLedgerRows)}
             closing={supplier.outstanding || payableNet(paymentLedgerRows)}
@@ -907,16 +1038,17 @@ export default function SupplierDetailPage() {
         </div>
       )}
 
-      <Modal open={showPayModal} onClose={() => { setShowPayModal(false); setEditingPayment(null); }} size="3xl" hideHeader>
+      <Modal open={showPayModal} onClose={() => { setShowPayModal(false); setEditingPayment(null); setPayingPurchaseId(""); }} size="3xl" hideHeader>
         <SupplierPaymentForm
-          key={editingPayment?._id || "new-pay"}
+          key={editingPayment?._id || payingPurchaseId || "new-pay"}
           suppliers={[{ _id: supplier._id, name: supplier.name, outstanding: supplier.outstanding }]}
           accounts={accounts}
           saving={saving}
           defaultSupplierId={supplier._id}
+          defaultPurchaseId={payingPurchaseId}
           initialPayment={editingPayment}
           onSubmit={handlePay}
-          onCancel={() => { setShowPayModal(false); setEditingPayment(null); }}
+          onCancel={() => { setShowPayModal(false); setEditingPayment(null); setPayingPurchaseId(""); }}
           loadUnpaidPurchases={loadUnpaidPurchases}
         />
       </Modal>

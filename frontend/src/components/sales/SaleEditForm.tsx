@@ -9,6 +9,7 @@ export interface SaleEditPayload {
   customer?: string;
   customerName?: string;
   customerPhone?: string;
+  salespersonName?: string;
   electrician?: string;
   items: Array<{
     product: string;
@@ -54,6 +55,7 @@ export interface SaleForEdit {
   invoiceNumber: string;
   customer?: string | { _id: string; name?: string; phone?: string };
   customerName?: string;
+  salespersonName?: string;
   electrician?: string | { _id: string };
   notes?: string;
   amountPaid?: number;
@@ -97,6 +99,7 @@ export default function SaleEditForm({
   onCancel: () => void;
 }) {
   const [customerId, setCustomerId] = useState(customerIdOf(sale));
+  const [salespersonName, setSalespersonName] = useState(sale.salespersonName || "");
   const [notes, setNotes] = useState(sale.notes || "");
   const [amountPaid, setAmountPaid] = useState(Number(sale.amountPaid) || 0);
   const [selectedProduct, setSelectedProduct] = useState("");
@@ -149,6 +152,7 @@ export default function SaleEditForm({
       customer: customerId || undefined,
       customerName: customer?.name || (customerId ? undefined : "Walk-in"),
       customerPhone: customer?.phone,
+      salespersonName: salespersonName.trim(),
       electrician: electricianIdOf(sale),
       items: items.map((i) => {
         const line = i.quantity * i.unitPrice;
@@ -186,14 +190,25 @@ export default function SaleEditForm({
         </button>
       </div>
 
-      <FormField label="Customer">
-        <SearchableSelect
-          value={customerId}
-          onChange={setCustomerId}
-          options={customerOptions}
-          placeholder="Walk-in"
-        />
-      </FormField>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <FormField label="Customer">
+          <SearchableSelect
+            value={customerId}
+            onChange={setCustomerId}
+            options={customerOptions}
+            placeholder="Walk-in"
+          />
+        </FormField>
+        <FormField label="Salesperson">
+          <input
+            type="text"
+            value={salespersonName}
+            onChange={(e) => setSalespersonName(e.target.value)}
+            placeholder="Salesperson name"
+            className="input-field"
+          />
+        </FormField>
+      </div>
 
       <div className="flex gap-2 items-end">
         <FormField label="Add product" className="flex-1">

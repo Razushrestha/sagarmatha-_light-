@@ -50,7 +50,8 @@ const paymentSchema = new mongoose.Schema({
 
 const saleSchema = new mongoose.Schema({
   invoiceNumber: { type: String, required: true },
-  type: { type: String, enum: ['invoice', 'estimate', 'quotation', 'order'], default: 'invoice' },
+  type: { type: String, enum: ['invoice', 'estimate', 'wholesale', 'quotation', 'order'], default: 'invoice' },
+  challanNumber: { type: String, trim: true },
   status: {
     type: String,
     enum: ['draft', 'pending', 'completed', 'cancelled', 'returned', 'partial_return'],
@@ -61,6 +62,7 @@ const saleSchema = new mongoose.Schema({
   customerPhone: { type: String },
   customerAddress: { type: String },
   customerPan: { type: String },
+  salespersonName: { type: String, trim: true },
   electrician: { type: mongoose.Schema.Types.ObjectId, ref: 'Electrician' },
   commissionRate: { type: Number, default: 5 },
   commissionTotal: { type: Number, default: 0 },
@@ -92,6 +94,10 @@ const saleSchema = new mongoose.Schema({
   loyaltyStampsAwarded: { type: Number, default: 0 },
   irdStatus: { type: String, enum: ['skipped', 'queued', 'sent'], default: 'skipped' },
   irdSyncedAt: { type: Date },
+  whatsappStatus: { type: String, enum: ['none', 'pending', 'sent', 'failed', 'skipped'], default: 'none' },
+  whatsappMessageId: { type: String },
+  whatsappSentAt: { type: Date },
+  whatsappError: { type: String },
   fiscalYear: { type: String },
   folioId: { type: mongoose.Schema.Types.ObjectId, default: null, ref: 'Folio' },
   shift: { type: mongoose.Schema.Types.ObjectId, ref: 'Shift' },

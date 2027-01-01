@@ -20,6 +20,7 @@ interface Sale {
   type?: string;
   customer?: { name: string };
   customerName?: string;
+  salespersonName?: string;
   total: number;
   returnedTotal?: number;
   amountPaid: number;
@@ -33,7 +34,7 @@ interface Sale {
   table?: { name?: string } | string;
 }
 
-type ListFilter = "all" | "invoice" | "estimate";
+type ListFilter = "all" | "invoice" | "estimate" | "wholesale";
 
 function serviceLabel(sale: Sale) {
   if (sale.serviceType === "takeaway") return sale.tokenNumber ? `Takeaway · ${sale.tokenNumber}` : "Takeaway";
@@ -67,7 +68,7 @@ export default function SalesPage() {
   const loadSales = useCallback(async () => {
     setLoading(true);
     try {
-      const type = filter === "all" ? "invoice,estimate" : filter;
+      const type = filter === "all" ? "invoice,estimate,wholesale" : filter;
       const res = await saleAPI.getAll({
         type,
         limit: "50",
@@ -161,7 +162,7 @@ export default function SalesPage() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search invoice number or customer..."
+            placeholder="Search invoice, customer, or salesperson..."
             className="input-field pl-10"
           />
         </div>
@@ -170,6 +171,7 @@ export default function SalesPage() {
             { id: "all", label: "All" },
             { id: "invoice", label: "VAT Invoices" },
             { id: "estimate", label: "Estimates" },
+            { id: "wholesale", label: "Wholesale" },
           ] as const).map((opt) => (
             <button
               key={opt.id}
@@ -195,6 +197,7 @@ export default function SalesPage() {
               <th className="table-header">Type</th>
               {floorOn && <th className="table-header">Service</th>}
               <th className="table-header">Customer</th>
+              <th className="table-header">Salesperson</th>
               <th className="table-header">Total</th>
               <th className="table-header">Paid</th>
               <th className="table-header">Due</th>
@@ -206,11 +209,11 @@ export default function SalesPage() {
           <tbody className="divide-y divide-brand-50">
             {loading ? (
               [...Array(5)].map((_, i) => (
-                <tr key={i}><td colSpan={floorOn ? 10 : 9} className="table-cell"><div className="h-10 bg-brand-50 rounded animate-pulse" /></td></tr>
+                <tr key={i}><td colSpan={floorOn ? 11 : 10} className="table-cell"><div className="h-10 bg-brand-50 rounded animate-pulse" /></td></tr>
               ))
             ) : sales.length === 0 ? (
               <tr>
-                <td colSpan={floorOn ? 10 : 9} className="table-cell text-center py-12 text-gray-400">
+                <td colSpan={floorOn ? 11 : 10} className="table-cell text-center py-12 text-gray-400">
                   <FileText className="w-12 h-12 mx-auto mb-2 opacity-50" />No sales found
                 </td>
               </tr>
@@ -224,9 +227,12 @@ export default function SalesPage() {
                     {sale.invoiceNumber}
                     {sale.tokenNumber && <p className="text-xs font-normal text-gray-500">Token {sale.tokenNumber}</p>}
                   </td>
-                  <td className="table-cell capitalize text-brand-500">{sale.type === "estimate" ? "Estimate" : "Invoice"}</td>
+                  <td className="table-cell capitalize text-brand-500">
+                    {sale.type === "estimate" ? "Estimate" : sale.type === "wholesale" ? "Wholesale" : "Invoice"}
+                  </td>
                   {floorOn && <td className="table-cell text-sm text-brand-700">{serviceLabel(sale)}</td>}
                   <td className="table-cell">{sale.customer?.name || sale.customerName || "Walk-in"}</td>
+                  <td className="table-cell text-gray-600">{sale.salespersonName || sale.createdBy?.name || "—"}</td>
                   <td className="table-cell font-medium">
                     {formatCurrency(net)}
                     {returned > 0 && (

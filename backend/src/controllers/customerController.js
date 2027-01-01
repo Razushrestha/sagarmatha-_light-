@@ -143,6 +143,99 @@ exports.deleteCustomer = async (req, res) => {
   }
 };
 
+function startOfDayMs(dateLike) {
+  const d = new Date(dateLike);
+  if (Number.isNaN(d.getTime())) return null;
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+}
+
+function daysSinceDate(dateLike, todayMs) {
+  const ms = startOfDayMs(dateLike);
+  if (ms === null) return 0;
+  return Math.max(0, Math.floor((todayMs - ms) / 86400000));
+}
+
+function computeDebtorFollowUp({ oldestBillDate, lastPaymentDate, partialCollectionCount, todayMs }) {
+  const daysSinceBill = oldestBillDate ? daysSinceDate(oldestBillDate, todayMs) : 0;
+  const hasPartialCollection = Boolean(lastPaymentDate);
+  const daysSinceLastPayment = hasPartialCollection ? daysSinceDate(lastPaymentDate, todayMs) : null;
+
+  let needsFollowUp = false;
+  let followUpBucket = 'current';
+  let followUpLabel = `${daysSinceBill}d (Current)`;
+  let followUpColor = 'green';
+  let nextFollowUpInDays = Math.max(0, 30 - daysSinceBill);
+  let urgencyScore = daysSinceBill;
+
+  if (hasPartialCollection) {
+    if (daysSinceLastPayment < 15) {
+      needsFollowUp = false;
+      followUpBucket = 'partial_recent';
+      nextFollowUpInDays = 15 - daysSinceLastPayment;
+      followUpLabel = `Partial paid ${daysSinceLastPayment}d ago · Next in ${nextFollowUpInDays}d`;
+      followUpColor = 'blue';
+      urgencyScore = daysSinceLastPayment;
+    } else if (daysSinceLastPayment >= 45) {
+      needsFollowUp = true;
+      followUpBucket = 'partial_15';
+      nextFollowUpInDays = 0;
+      followUpLabel = `${daysSinceLastPayment}d since partial (${daysSinceBill}d bill)`;
+      followUpColor = 'red';
+      urgencyScore = 200 + daysSinceLastPayment;
+    } else if (daysSinceLastPayment >= 30) {
+      needsFollowUp = true;
+      followUpBucket = 'partial_15';
+      nextFollowUpInDays = 0;
+      followUpLabel = `${daysSinceLastPayment}d since partial (${daysSinceBill}d bill)`;
+      followUpColor = 'orange';
+      urgencyScore = 150 + daysSinceLastPayment;
+    } else {
+      needsFollowUp = true;
+      followUpBucket = 'partial_15';
+      nextFollowUpInDays = 0;
+      followUpLabel = `${daysSinceLastPayment}d since partial (15+d follow-up)`;
+      followUpColor = 'purple';
+      urgencyScore = 100 + daysSinceLastPayment;
+    }
+  } else if (daysSinceBill >= 60) {
+    needsFollowUp = true;
+    followUpBucket = '60_plus';
+    nextFollowUpInDays = 0;
+    followUpLabel = `${daysSinceBill}d overdue (60+ days)`;
+    followUpColor = 'red';
+    urgencyScore = 200 + daysSinceBill;
+  } else if (daysSinceBill >= 45) {
+    needsFollowUp = true;
+    followUpBucket = '45_plus';
+    nextFollowUpInDays = 0;
+    followUpLabel = `${daysSinceBill}d overdue (45+ days)`;
+    followUpColor = 'orange';
+    urgencyScore = 150 + daysSinceBill;
+  } else if (daysSinceBill >= 30) {
+    needsFollowUp = true;
+    followUpBucket = '30_plus';
+    nextFollowUpInDays = 0;
+    followUpLabel = `${daysSinceBill}d overdue (30+ days)`;
+    followUpColor = 'amber';
+    urgencyScore = 100 + daysSinceBill;
+  }
+
+  return {
+    oldestUnpaidBillDate: oldestBillDate || null,
+    daysSinceBill,
+    lastPaymentDate: lastPaymentDate || null,
+    daysSinceLastPayment,
+    hasPartialCollection,
+    partialCollectionCount: partialCollectionCount || 0,
+    needsFollowUp,
+    followUpBucket,
+    followUpLabel,
+    followUpColor,
+    nextFollowUpInDays,
+    urgencyScore,
+  };
+}
+
 exports.getDebtors = async (req, res) => {
   try {
     // Recompute balances before listing so collections / store credit reduce debt immediately.
@@ -159,7 +252,7 @@ exports.getDebtors = async (req, res) => {
     }
 
     let debtors = await Customer.find(scoped(req, { isActive: true, outstanding: { $gt: 0 } }))
-      .select('name phone company customerType outstanding creditBalance creditLimit totalPurchases totalPaid')
+      .select('name phone company customerType outstanding creditBalance creditLimit totalPurchases totalPaid openingDebt openingBalanceDate createdAt')
       .sort({ outstanding: -1 })
       .limit(200)
       .lean();
@@ -167,7 +260,7 @@ exports.getDebtors = async (req, res) => {
     // Fallback: include customers with unpaid invoices even if balance sync lagged
     if (debtors.length === 0) {
       const unpaid = await Sale.aggregate([
-        scopedMatch(req, { type: { $in: ['invoice', 'estimate'] }, amountDue: { $gt: 0 }, customer: { $ne: null }, isHeld: { $ne: true } }),
+        scopedMatch(req, { type: { $in: ['invoice', 'estimate', 'wholesale'] }, amountDue: { $gt: 0 }, customer: { $ne: null }, isHeld: { $ne: true } }),
         { $group: { _id: '$customer', debtAmount: { $sum: '$amountDue' } } },
       ]);
       if (unpaid.length > 0) {
@@ -175,14 +268,86 @@ exports.getDebtors = async (req, res) => {
           await reconcileCustomerOutstanding(Customer, Sale, CustomerPayment, row._id);
         }
         debtors = await Customer.find(scoped(req, { isActive: true, outstanding: { $gt: 0 } }))
-          .select('name phone company customerType outstanding creditBalance creditLimit totalPurchases totalPaid')
+          .select('name phone company customerType outstanding creditBalance creditLimit totalPurchases totalPaid openingDebt openingBalanceDate createdAt')
           .sort({ outstanding: -1 })
           .limit(200)
           .lean();
       }
     }
 
-    res.json({ success: true, data: debtors.map(mapDebtor) });
+    const debtorIds = debtors.map((d) => d._id);
+    const [unpaidSales, collectionPayments] = debtorIds.length
+      ? await Promise.all([
+          Sale.find(scoped(req, {
+            customer: { $in: debtorIds },
+            type: { $in: ['invoice', 'estimate', 'wholesale'] },
+            amountDue: { $gt: 0 },
+            status: { $ne: 'cancelled' },
+            isHeld: { $ne: true },
+          }))
+            .select('customer invoiceNumber createdAt amountDue')
+            .sort({ createdAt: 1 })
+            .lean(),
+          CustomerPayment.find(scoped(req, {
+            customer: { $in: debtorIds },
+            type: 'payment',
+            amount: { $gt: 0 },
+          }))
+            .select('customer amount voucherDate createdAt')
+            .sort({ voucherDate: -1, createdAt: -1 })
+            .lean(),
+        ])
+      : [[], []];
+
+    const oldestBillByCustomer = new Map();
+    for (const s of unpaidSales) {
+      const cid = String(s.customer);
+      if (!oldestBillByCustomer.has(cid)) {
+        oldestBillByCustomer.set(cid, {
+          date: s.createdAt,
+          invoiceNumber: s.invoiceNumber,
+        });
+      }
+    }
+
+    const paymentsByCustomer = new Map();
+    for (const p of collectionPayments) {
+      const cid = String(p.customer);
+      const list = paymentsByCustomer.get(cid) || [];
+      list.push(p);
+      paymentsByCustomer.set(cid, list);
+    }
+
+    const todayMs = startOfDayMs(new Date());
+    const enriched = debtors.map((d) => {
+      const cid = String(d._id);
+      const oldestSale = oldestBillByCustomer.get(cid);
+      const oldestBillDate = oldestSale?.date || d.openingBalanceDate || d.createdAt;
+      const oldestBillDayMs = startOfDayMs(oldestBillDate);
+
+      const custPayments = (paymentsByCustomer.get(cid) || []).filter((p) => {
+        const payDayMs = startOfDayMs(p.voucherDate || p.createdAt);
+        if (payDayMs === null) return false;
+        return oldestBillDayMs === null || payDayMs >= oldestBillDayMs;
+      });
+      const latestPayment = custPayments[0] || null;
+      const lastPaymentDate = latestPayment ? (latestPayment.voucherDate || latestPayment.createdAt) : null;
+
+      const aging = computeDebtorFollowUp({
+        oldestBillDate,
+        lastPaymentDate,
+        partialCollectionCount: custPayments.length,
+        todayMs,
+      });
+
+      return {
+        ...mapDebtor(d),
+        oldestUnpaidInvoice: oldestSale?.invoiceNumber || null,
+        ...aging,
+      };
+    });
+
+    res.json({ success: true, data: enriched });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -214,7 +379,7 @@ exports.getCustomerLedger = async (req, res) => {
     if (!customer) return res.status(404).json({ success: false, message: 'Customer not found.' });
 
     const [sales, payments] = await Promise.all([
-      Sale.find({ customer: customer._id, type: { $in: ['invoice', 'estimate'] } }).select('invoiceNumber type total amountPaid amountDue createdAt status').sort({ createdAt: -1 }),
+      Sale.find({ customer: customer._id, type: { $in: ['invoice', 'estimate', 'wholesale'] } }).select('invoiceNumber type total amountPaid amountDue createdAt status').sort({ createdAt: -1 }),
       CustomerPayment.find({ customer: customer._id }).populate('createdBy', 'name').sort({ createdAt: -1 }),
     ]);
 
@@ -290,7 +455,7 @@ exports.receivePayment = async (req, res) => {
     if (remaining > 0.009) {
       const unpaidSales = await Sale.find({
         customer: customer._id,
-        type: { $in: ['invoice', 'estimate'] },
+        type: { $in: ['invoice', 'estimate', 'wholesale'] },
         status: { $nin: ['cancelled', 'draft'] },
         isHeld: { $ne: true },
         amountDue: { $gt: 0 },

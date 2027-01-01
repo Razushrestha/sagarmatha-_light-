@@ -1,16 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import PageHeader from "@/components/ui/PageHeader";
 import Modal from "@/components/ui/Modal";
 import PurchaseVoucherForm, { PurchaseVoucherPayload } from "@/components/purchases/PurchaseVoucherForm";
-import { supplierAPI, productAPI, miscAPI } from "@/lib/api";
+import SupplierPaymentForm, { SupplierPaymentPayload } from "@/components/purchases/SupplierPaymentForm";
+import { supplierAPI, productAPI, miscAPI, accountingAPI } from "@/lib/api";
 import { formatCurrency, formatDate, formatDateTime } from "@/lib/utils";
 import { COMPANY } from "@/lib/company";
-import { Plus, Truck, Printer, Pencil, Trash2 } from "lucide-react";
+import { Plus, Truck, Printer, Pencil, Trash2, Banknote } from "lucide-react";
 import toast from "react-hot-toast";
 import { closingLabel, payableNet } from "@/lib/supplierLedger";
+import { buildPurchaseBillHtml, printPurchaseBill } from "@/lib/purchaseBill";
 
 function nprFigure(amount: number) {
   const value = Number.isFinite(amount) ? amount : 0;
@@ -175,7 +177,9 @@ function buildLedgerVoucherHtml(opts: {
 interface Purchase {
   _id: string;
   invoiceNumber: string;
-  supplier: { name: string; company?: string };
+  supplier: { _id?: string; name: string; company?: string; phone?: string; address?: string; pan?: string };
+  subtotal?: number;
+  freightCost?: number;
   total: number;
   amountPaid: number;
   amountDue: number;
@@ -187,6 +191,12 @@ interface Purchase {
   discount?: number;
   vatAmount?: number;
   otherCosts?: number;
+  payments?: Array<{
+    method?: string;
+    amount: number;
+    reference?: string;
+    date?: string;
+  }>;
   items?: Array<{
     product: string | { _id: string };
     productName: string;
@@ -194,6 +204,7 @@ interface Purchase {
     unitPrice: number;
     discount?: number;
     vatRate?: number;
+    vatAmount?: number;
     subtotal: number;
   }>;
 }
@@ -221,14 +232,34 @@ export default function PurchasesPage() {
   const [suppliers, setSuppliers] = useState<SupplierRow[]>([]);
   const [products, setProducts] = useState<ProductRow[]>([]);
   const [warehouses, setWarehouses] = useState<Array<{ _id: string; name: string }>>([]);
+  const [accounts, setAccounts] = useState<Array<{ _id: string; code: string; name: string; type: string; balance?: number }>>([]);
   const [saving, setSaving] = useState(false);
   const [editingPurchase, setEditingPurchase] = useState<Purchase | null>(null);
+  const [payingTarget, setPayingTarget] = useState<{ supplierId: string; purchaseId: string } | null>(null);
+  const [companyInfo, setCompanyInfo] = useState<{ name?: string; address?: string; phone?: string; vatNumber?: string; pan?: string }>({
+    name: COMPANY.name,
+    address: COMPANY.address,
+    phone: COMPANY.phone,
+    vatNumber: COMPANY.vatNumber,
+  });
 
   useEffect(() => {
     loadPurchases();
     supplierAPI.getAll({ limit: "100" }).then((r) => setSuppliers(r.data.data));
     productAPI.getAll().then((r) => setProducts(r.data.data));
     miscAPI.getWarehouses().then((r) => setWarehouses(r.data.data));
+    accountingAPI.getAccounts().then((r) => setAccounts(r.data.data || []));
+    miscAPI.getSettings().then((r) => {
+      if (r.data?.data) {
+        setCompanyInfo({
+          name: r.data.data.companyName || COMPANY.name,
+          address: r.data.data.address || COMPANY.address,
+          phone: r.data.data.phone || COMPANY.phone,
+          vatNumber: r.data.data.vatNumber || r.data.data.pan || COMPANY.vatNumber,
+          pan: r.data.data.pan,
+        });
+      }
+    }).catch(() => {});
   }, []);
 
   const loadPurchases = async () => {
@@ -314,19 +345,68 @@ export default function PurchasesPage() {
     return lines;
   };
 
+  const loadUnpaidPurchases = useCallback(async (supplierId: string) => {
+    const res = await supplierAPI.getPurchases({ supplier: supplierId, unpaid: "true", limit: "50" });
+    return res.data.data || [];
+  }, []);
+
+  const handlePayBill = async (payload: SupplierPaymentPayload) => {
+    setSaving(true);
+    try {
+      await supplierAPI.createPayment(payload);
+      toast.success("Payment recorded!");
+      setPayingTarget(null);
+      loadPurchases();
+      supplierAPI.getAll({ limit: "100" }).then((r) => setSuppliers(r.data.data));
+      accountingAPI.getAccounts().then((r) => setAccounts(r.data.data || []));
+    } catch (err: unknown) {
+      const error = err as { response?: { data?: { message?: string } } };
+      toast.error(error.response?.data?.message || "Failed to record payment");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const printPurchase = (p: Purchase) => {
-    const lines = purchaseLines(p);
-    const closing = p.amountDue;
-    const opening = closing - payableNet(lines);
-    printHtml(
+    const warehouseName =
+      typeof p.warehouse === "object"
+        ? p.warehouse?.name
+        : warehouses.find((w) => w._id === p.warehouse)?.name;
+
+    printPurchaseBill(
       p.invoiceNumber,
-      buildLedgerVoucherHtml({
-        partyName: p.supplier?.name || "Supplier",
-        periodFrom: p.createdAt,
-        periodTo: p.createdAt,
-        lines,
-        opening,
-        closing,
+      buildPurchaseBillHtml({
+        company: companyInfo,
+        supplier: {
+          name: p.supplier?.name || "Supplier",
+          company: p.supplier?.company,
+          phone: p.supplier?.phone,
+          address: p.supplier?.address,
+          pan: p.supplier?.pan,
+        },
+        purchase: {
+          invoiceNumber: p.invoiceNumber,
+          createdAt: p.createdAt,
+          status: p.status,
+          notes: p.notes,
+          terms: p.terms,
+          warehouseName,
+          subtotal: p.subtotal,
+          discount: p.discount,
+          freightCost: p.freightCost,
+          otherCosts: p.otherCosts,
+          vatAmount: p.vatAmount,
+          total: p.total,
+          amountPaid: p.amountPaid,
+          amountDue: p.amountDue,
+          items: p.items || [],
+          payments: (p.payments || []).map((pay) => ({
+            date: pay.date || p.createdAt,
+            reference: pay.reference || p.invoiceNumber,
+            method: pay.method,
+            amount: pay.amount,
+          })),
+        },
       })
     );
   };
@@ -412,6 +492,16 @@ export default function PurchasesPage() {
                   <td className="table-cell text-gray-500">{formatDateTime(p.createdAt)}</td>
                   <td className="table-cell text-right">
                     <div className="inline-flex items-center justify-end gap-1">
+                      {p.amountDue > 0.005 && p.status !== "cancelled" && p.supplier?._id && (
+                        <button
+                          type="button"
+                          onClick={() => setPayingTarget({ supplierId: p.supplier._id!, purchaseId: p._id })}
+                          className="btn-primary text-xs py-1 px-2 inline-flex items-center gap-1"
+                          title={`Pay ${p.invoiceNumber}`}
+                        >
+                          <Banknote className="w-3.5 h-3.5" /> Pay
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => printPurchase(p)}
@@ -453,6 +543,20 @@ export default function PurchasesPage() {
           onSubmit={handleCreate}
           onCancel={() => { setShowModal(false); setEditingPurchase(null); }}
           onProductCreated={(product) => setProducts((prev) => prev.some((p) => p._id === product._id) ? prev : [...prev, product])}
+        />
+      </Modal>
+
+      <Modal open={Boolean(payingTarget)} onClose={() => setPayingTarget(null)} size="3xl" hideHeader>
+        <SupplierPaymentForm
+          key={payingTarget?.purchaseId || "pay-bill"}
+          suppliers={suppliers}
+          accounts={accounts}
+          saving={saving}
+          defaultSupplierId={payingTarget?.supplierId || ""}
+          defaultPurchaseId={payingTarget?.purchaseId || ""}
+          onSubmit={handlePayBill}
+          onCancel={() => setPayingTarget(null)}
+          loadUnpaidPurchases={loadUnpaidPurchases}
         />
       </Modal>
     </DashboardLayout>

@@ -79,7 +79,7 @@ function netDebtAndCredit(rawDebt, rawCredit) {
 
 async function repairCreditSales(Sale) {
   const withCredit = await Sale.find({
-    type: { $in: ['invoice', 'estimate'] },
+    type: { $in: ['invoice', 'estimate', 'wholesale'] },
     status: { $nin: ['cancelled'] },
     'payments.method': 'credit',
   });
@@ -112,7 +112,7 @@ async function reconcileCustomerOutstanding(Customer, Sale, CustomerPayment, cus
 
   const sales = await Sale.find({
     customer: customer._id,
-    type: { $in: ['invoice', 'estimate'] },
+    type: { $in: ['invoice', 'estimate', 'wholesale'] },
     status: { $nin: ['cancelled', 'draft'] },
     isHeld: { $ne: true },
   })

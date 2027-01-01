@@ -51,8 +51,8 @@ function monthsBackStartKathmandu(months = 11, ref = new Date()) {
 /** Sale statuses that count as real shop revenue (exclude drafts/cancelled/held). */
 const REVENUE_STATUSES = ['completed', 'partial_return'];
 
-/** POS “VAT bill” = invoice, “Estimate bill” = estimate — both are completed shop sales. */
-const REVENUE_TYPES = ['invoice', 'estimate'];
+/** POS “VAT bill” = invoice, “Estimate bill” = estimate, “Wholesale bill” = wholesale. */
+const REVENUE_TYPES = ['invoice', 'estimate', 'wholesale'];
 
 const netSaleAmount = {
   $subtract: [{ $ifNull: ['$total', 0] }, { $ifNull: ['$returnedTotal', 0] }],

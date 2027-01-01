@@ -3,6 +3,18 @@ import { formatAdSlash, formatBsDash } from "@/lib/nepaliDate";
 
 export type LedgerBook = "payable" | "receivable";
 
+export type StatementItemDetail = {
+  productName: string;
+  quantity: number;
+  unitPrice: number;
+  subtotal: number;
+};
+
+export type StatementBillAllocation = {
+  invoiceNumber: string;
+  amount: number;
+};
+
 export type StatementLine = {
   key?: string;
   date: string;
@@ -14,6 +26,8 @@ export type StatementLine = {
   credit: number;
   kind?: string;
   paymentId?: string;
+  items?: StatementItemDetail[];
+  billAllocations?: StatementBillAllocation[];
 };
 
 export type StatementRow = StatementLine & { running: number };
@@ -28,7 +42,7 @@ export function escapeHtml(value: string) {
 
 export function nprAmount(amount: number) {
   const value = Number.isFinite(amount) ? amount : 0;
-  return value.toLocaleString("en-NP", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return value.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 export function nprCell(amount: number) {
@@ -60,8 +74,12 @@ export function withRunningBalance(
   });
 }
 
-function moneyOnSide(amount: number, book: LedgerBook, side: "debit" | "credit") {
-  if (Math.abs(amount) < 0.005) return side === "credit" && book === "payable" ? nprTotal(0) : "";
+export function moneyOnSide(amount: number, book: LedgerBook, side: "debit" | "credit") {
+  if (Math.abs(amount) < 0.005) {
+    if (side === "debit" && book === "receivable") return nprTotal(0);
+    if (side === "credit" && book === "payable") return nprTotal(0);
+    return "";
+  }
   const payableCredit = book === "payable" && amount >= 0;
   const receivableDebit = book === "receivable" && amount >= 0;
   if (side === "credit" && payableCredit) return nprTotal(Math.abs(amount));
@@ -86,18 +104,36 @@ export function buildAccountLedgerHtml(opts: {
   const rows = withRunningBalance(opts.lines, opts.opening, opts.book);
   const totalDebit = opts.lines.reduce((s, l) => s + (Number(l.debit) || 0), 0);
   const totalCredit = opts.lines.reduce((s, l) => s + (Number(l.credit) || 0), 0);
+  const formatItemQty = (q: number) =>
+    Number.isInteger(q) ? String(q) : (Number(q) || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+
   const body = rows
-    .map((line) => `<tr>
+    .map((line) => {
+      const itemsHtml = line.items?.length
+        ? `<div class="sub-list">${line.items
+            .map(
+              (item) =>
+                `<div class="sub-item">&bull; ${escapeHtml(item.productName)} &times; ${escapeHtml(formatItemQty(item.quantity))} @ ${escapeHtml(nprAmount(item.unitPrice))} = <strong>${escapeHtml(nprAmount(item.subtotal))}</strong></div>`
+            )
+            .join("")}</div>`
+        : "";
+      const allocHtml = line.billAllocations?.length
+        ? `<div class="sub-list"><div class="sub-item">Against: ${line.billAllocations
+            .map((a) => `${escapeHtml(shortVoucherNo(a.invoiceNumber))} (${escapeHtml(nprAmount(a.amount))})`)
+            .join(", ")}</div></div>`
+        : "";
+      return `<tr>
       <td class="ctr">${escapeHtml(formatAdSlash(line.date))}</td>
       <td class="ctr">${escapeHtml(formatBsDash(line.date))}</td>
-      <td class="part">${escapeHtml(line.particulars)}</td>
+      <td class="part"><div>${escapeHtml(line.particulars)}</div>${itemsHtml}${allocHtml}</td>
       <td class="ctr">${escapeHtml(shortVoucherNo(line.voucherNo))}</td>
       <td class="ctr">${escapeHtml(line.refNo || "")}</td>
       <td class="ctr">${escapeHtml(line.vchType)}</td>
       <td class="num">${escapeHtml(nprCell(line.debit))}</td>
       <td class="num">${escapeHtml(nprCell(line.credit))}</td>
       <td class="num">${escapeHtml(nprAmount(Math.abs(line.running)))}</td>
-    </tr>`)
+    </tr>`;
+    })
     .join("");
 
   return `<style>
@@ -110,10 +146,12 @@ html, body { margin: 0; padding: 0; background: #fff; color: #111; font-family: 
 .head .grp { font-size: 9.5pt; color: #333; }
 .head .range { font-size: 9pt; margin-top: 2px; }
 table { width: 100%; border-collapse: collapse; }
-th, td { border: 1px solid #9aa3ad; padding: 4px 6px; vertical-align: middle; }
-th { background: #eef2f6; font-size: 8pt; letter-spacing: 0.4px; text-transform: uppercase; font-weight: 700; text-align: center; }
+th, td { border: 1px solid #111; padding: 4px 6px; vertical-align: middle; }
+th { background: #f3f4f6; font-size: 8pt; letter-spacing: 0.4px; text-transform: uppercase; font-weight: 700; text-align: center; }
 td.ctr { text-align: center; white-space: nowrap; }
 td.part { text-align: left; }
+.sub-list { margin-top: 3px; padding-left: 6px; font-size: 8pt; color: #333; line-height: 1.35; }
+.sub-item { margin-top: 1px; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 td.label { text-align: right; font-weight: 700; }
 tr.open td, tr.sum td { background: #f7f9fb; font-weight: 700; }
@@ -129,8 +167,8 @@ tr.open td, tr.sum td { background: #f7f9fb; font-weight: 700; }
   </div>
   <table>
     <colgroup>
-      <col style="width:9%" /><col style="width:10%" /><col style="width:16%" /><col style="width:9%" />
-      <col style="width:9%" /><col style="width:10%" /><col style="width:12%" /><col style="width:12%" /><col style="width:13%" />
+      <col style="width:8%" /><col style="width:9%" /><col style="width:26%" /><col style="width:8%" />
+      <col style="width:9%" /><col style="width:8%" /><col style="width:10%" /><col style="width:10%" /><col style="width:12%" />
     </colgroup>
     <thead>
       <tr>
@@ -166,7 +204,7 @@ tr.open td, tr.sum td { background: #f7f9fb; font-weight: 700; }
         <td class="label">Closing Balance:</td>
         <td class="num">${escapeHtml(moneyOnSide(opts.closing, opts.book, "debit"))}</td>
         <td class="num">${escapeHtml(moneyOnSide(opts.closing, opts.book, "credit"))}</td>
-        <td class="num">${escapeHtml(nprAmount(Math.abs(opts.closing)))}</td>
+        <td class="num">${escapeHtml(nprTotal(Math.abs(opts.closing)))}</td>
       </tr>
     </tbody>
   </table>

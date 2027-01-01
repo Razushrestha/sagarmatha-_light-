@@ -22,10 +22,11 @@ const DiningTable = require('../models/DiningTable');
 const PriceRule = require('../models/PriceRule');
 const { matchingHappyHour, applyHappyHourToItems } = require('../utils/happyHour');
 const { registerSaleWithIrd } = require('../services/irdService');
+const { scheduleBillWhatsApp, sendBillWhatsApp } = require('../services/whatsappService');
 const { nextInvoiceNumber } = require('../utils/invoiceNumber');
 
 function saleWasPosted(sale) {
-  return ['invoice', 'estimate'].includes(sale.type) && sale.status === 'completed' && !sale.isHeld;
+  return ['invoice', 'estimate', 'wholesale'].includes(sale.type) && sale.status === 'completed' && !sale.isHeld;
 }
 
 function unitLabel(unit) {
@@ -63,7 +64,7 @@ function vatIsEnabled(settings) {
 async function applyVatPolicy(body) {
   const settings = await Settings.findOne().select('vatEnabled vatRate').lean();
   if (vatIsEnabled(settings)) return settings;
-  if (body.type !== 'quotation') body.type = 'estimate';
+  if (!['quotation', 'wholesale'].includes(body.type)) body.type = 'estimate';
   body.isVatBill = false;
   body.vatAmount = 0;
   if (Array.isArray(body.items)) {
@@ -195,6 +196,7 @@ exports.getSales = async (req, res) => {
         { invoiceNumber: { $regex: search, $options: 'i' } },
         { customerName: { $regex: search, $options: 'i' } },
         { customerPhone: { $regex: search, $options: 'i' } },
+        { salespersonName: { $regex: search, $options: 'i' } },
         { tokenNumber: { $regex: search, $options: 'i' } },
       ];
     }
@@ -210,7 +212,7 @@ exports.getSales = async (req, res) => {
 
     const [sales, total] = await Promise.all([
       Sale.find(query)
-        .select("invoiceNumber type customer customerName customerPhone total amountPaid amountDue status createdAt createdBy validityDate returnedTotal returnedCommission refundedAmount electrician serviceType tokenNumber table deliveryPlatform")
+        .select("invoiceNumber type customer customerName customerPhone salespersonName total amountPaid amountDue status createdAt createdBy validityDate returnedTotal returnedCommission refundedAmount electrician serviceType tokenNumber table deliveryPlatform")
         .populate('customer', 'name phone')
         .populate('table', 'name')
         .populate('createdBy', 'name')
@@ -258,7 +260,7 @@ exports.createSale = async (req, res) => {
     if (!hasModule(req.tenant, 'partners')) {
       delete req.body.electrician;
     }
-    const prefix = type === 'quotation' ? 'QT' : type === 'estimate' ? 'EST' : 'INV';
+    const prefix = type === 'quotation' ? 'QT' : type === 'estimate' ? 'EST' : type === 'wholesale' ? 'WS' : 'INV';
 
     const isHeld = req.body.isHeld === true;
     const payments = req.body.payments || [];
@@ -312,6 +314,7 @@ exports.createSale = async (req, res) => {
 
     const payload = {
       ...req.body,
+      salespersonName: typeof req.body.salespersonName === 'string' ? req.body.salespersonName.trim() || undefined : undefined,
       type,
       payments,
       warehouse,
@@ -339,7 +342,7 @@ exports.createSale = async (req, res) => {
       }
     }
 
-    const isCompletedSale = ['invoice', 'estimate'].includes(sale.type) && sale.status === 'completed' && !sale.isHeld;
+    const isCompletedSale = ['invoice', 'estimate', 'wholesale'].includes(sale.type) && sale.status === 'completed' && !sale.isHeld;
     if (sale.table) await syncDiningTable(sale.table, sale);
 
     if (isCompletedSale) {
@@ -349,6 +352,7 @@ exports.createSale = async (req, res) => {
         const customerId = sale.customer._id || sale.customer;
         await reconcileCustomerOutstanding(Customer, Sale, CustomerPayment, customerId);
       }
+      scheduleBillWhatsApp(sale._id);
     }
 
     const populated = await Sale.findById(sale._id).populate('customer', 'name phone address').populate('createdBy', 'name');
@@ -488,6 +492,9 @@ exports.updateSale = async (req, res) => {
     sale.customerName = payload.customerName ?? sale.customerName;
     sale.customerPhone = payload.customerPhone ?? sale.customerPhone;
     sale.customerAddress = payload.customerAddress ?? sale.customerAddress;
+    if (payload.salespersonName !== undefined) {
+      sale.salespersonName = String(payload.salespersonName || '').trim() || undefined;
+    }
     sale.electrician = payload.electrician !== undefined ? payload.electrician : sale.electrician;
     sale.commissionRate = payload.commissionRate ?? sale.commissionRate;
     sale.commissionTotal = payload.commissionTotal ?? sale.commissionTotal;
@@ -587,6 +594,7 @@ exports.completeHeldSale = async (req, res) => {
     if (sale.customer) {
       await reconcileCustomerOutstanding(Customer, Sale, CustomerPayment, sale.customer);
     }
+    scheduleBillWhatsApp(sale._id);
     const populated = await Sale.findById(sale._id).populate('customer', 'name phone');
     await invalidateShopCache(['dashboard', 'products', 'reports']);
     res.json({ success: true, data: populated });
@@ -639,6 +647,7 @@ exports.convertToSale = async (req, res) => {
       customerPhone: source.customerPhone,
       customerAddress: source.customerAddress,
       customerPan: source.customerPan,
+      salespersonName: req.body.salespersonName !== undefined ? String(req.body.salespersonName || '').trim() || undefined : source.salespersonName,
       electrician: converted.electrician,
       commissionRate: converted.commissionRate,
       commissionTotal: converted.commissionTotal,
@@ -665,9 +674,29 @@ exports.convertToSale = async (req, res) => {
     if (sale.customer) {
       await reconcileCustomerOutstanding(Customer, Sale, CustomerPayment, sale.customer);
     }
+    scheduleBillWhatsApp(sale._id);
 
     await invalidateShopCache(['dashboard', 'products', 'reports']);
     res.status(201).json({ success: true, data: sale });
+  } catch (error) {
+    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+  }
+};
+
+exports.sendSaleWhatsApp = async (req, res) => {
+  try {
+    const sale = await Sale.findOne(scoped(req, { _id: req.params.id })).select('_id invoiceNumber').lean();
+    mustBelongToShop(sale, req, 'Sale not found.');
+    const result = await sendBillWhatsApp(sale._id, {
+      force: true,
+      phoneOverride: req.body?.phone,
+      pdfBuffer: req.file?.buffer,
+      pdfFilename: req.file?.originalname || `${sale.invoiceNumber || 'invoice'}.pdf`,
+    });
+    if (!result.ok) {
+      return res.status(400).json({ success: false, message: result.error, data: result });
+    }
+    res.json({ success: true, message: req.file ? 'Bill PDF sent to WhatsApp.' : 'Bill sent to WhatsApp.', data: result });
   } catch (error) {
     res.status(error.statusCode || 500).json({ success: false, message: error.message });
   }
@@ -689,7 +718,7 @@ function assertReturnableSale(sale) {
     err.statusCode = 404;
     throw err;
   }
-  if (!['invoice', 'estimate'].includes(sale.type) || sale.isHeld) {
+  if (!['invoice', 'estimate', 'wholesale'].includes(sale.type) || sale.isHeld) {
     throw new Error('Only completed invoices can be returned.');
   }
   if (sale.status === 'cancelled') {

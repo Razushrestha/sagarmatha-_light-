@@ -81,6 +81,13 @@ export const productAPI = {
 export const saleAPI = {
   getAll: (params?: Record<string, string>) => api.get("/sales", { params }),
   getById: (id: string) => api.get(`/sales/${id}`),
+  sendWhatsApp: (id: string, data?: { phone?: string }) => api.post(`/sales/${id}/whatsapp`, data || {}),
+  sendWhatsAppPdf: (id: string, pdfBlob: Blob, filename: string, phone?: string) => {
+    const formData = new FormData();
+    formData.append("pdf", pdfBlob, filename);
+    if (phone) formData.append("phone", phone);
+    return api.post(`/sales/${id}/whatsapp`, formData, { timeout: 60000 });
+  },
   create: (data: object) => api.post("/sales", data),
   update: (id: string, data: object) => api.put(`/sales/${id}`, data),
   remove: (id: string) => api.delete(`/sales/${id}`),
@@ -239,6 +246,7 @@ export const miscAPI = {
   getStockMovements: (params?: Record<string, string>) => api.get("/stock-movements", { params }),
   getSettings: () => api.get("/settings"),
   updateSettings: (data: object) => api.put("/settings", data),
+  testWhatsApp: (data: object) => api.post("/settings/whatsapp-test", data),
   getNotifications: () => api.get("/notifications"),
   search: (q: string) => api.get("/search", { params: { q } }),
 };

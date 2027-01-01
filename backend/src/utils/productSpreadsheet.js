@@ -535,12 +535,26 @@ async function importRows(rawRows, options = {}) {
       const unitId = has('unit')
         ? await resolveUnit(get('unit'), nameCache, existingUnits)
         : undefined;
+      const brandName = has('brand') ? get('brand') : '';
+      const brandId = brandName ? await resolveNamed(Brand, brandName, nameCache) : undefined;
+      const categoryFromFile = (has('category') && get('category')) || (has('subcategory') && get('subcategory'));
+      const categoryId = await resolveCategory({
+        explicit: has('category') ? get('category') : '',
+        subcategory: has('subcategory') ? get('subcategory') : '',
+        productName: existing && !categoryFromFile ? '' : name,
+        brandName,
+        cache: nameCache,
+        existing: existingCategories,
+        onCreate: () => { categoriesCreated += 1; },
+      });
 
       if (existing) {
         if (!supplierId) {
           existing.currentStock = addStock(existing.currentStock, billedQty);
         }
         if (unitId) existing.unit = unitId;
+        if (brandId) existing.brand = brandId;
+        if (categoryId && categoryFromFile) existing.category = categoryId;
         if (existing.isActive === false) existing.isActive = true;
         await existing.save();
         updated += 1;
@@ -574,17 +588,7 @@ async function importRows(rawRows, options = {}) {
 
       const payload = { name, sku, sellingPrice };
       if (has('barcode')) payload.barcode = get('barcode') || undefined;
-      const brandName = has('brand') ? get('brand') : '';
-      if (brandName) payload.brand = await resolveNamed(Brand, brandName, nameCache);
-      const categoryId = await resolveCategory({
-        explicit: get('category'),
-        subcategory: get('subcategory'),
-        productName: name,
-        brandName,
-        cache: nameCache,
-        existing: existingCategories,
-        onCreate: () => { categoriesCreated += 1; },
-      });
+      if (brandId) payload.brand = brandId;
       if (categoryId) payload.category = categoryId;
       if (has('purchasePrice')) payload.purchasePrice = toNumber(get('purchasePrice'), 0);
       if (has('wholesalePrice') && get('wholesalePrice') !== '') payload.wholesalePrice = toNumber(get('wholesalePrice'));

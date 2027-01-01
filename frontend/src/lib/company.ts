@@ -16,6 +16,21 @@ export function shopMonogram(name?: string | null) {
   return (parts[0] || PRODUCT.monogram).slice(0, 2).toUpperCase();
 }
 
+export function companyShortForm(name?: string | null) {
+  const parts = String(name || "")
+    .trim()
+    .split(/\s+/)
+    .map((word) => word.replace(/^[^A-Za-z0-9]+/, ""))
+    .filter(Boolean);
+  if (parts.length >= 2) {
+    return parts.map((word) => word[0]).join("").toUpperCase();
+  }
+  if (parts.length === 1) {
+    return parts[0].toUpperCase();
+  }
+  return COMPANY.monogram;
+}
+
 export const COMPANY = {
   name: "Sagarmatha Light Solution",
   shortName: "Sagarmatha",

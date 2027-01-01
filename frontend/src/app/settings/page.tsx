@@ -9,12 +9,14 @@ import { authAPI, miscAPI } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { useCalendar } from "@/context/CalendarContext";
 import { CalendarType } from "@/lib/nepaliDate";
+import { companyShortForm } from "@/lib/company";
 import { Save, Shield } from "lucide-react";
 import { InstallAppHint } from "@/components/pwa/PwaProvider";
 import toast from "react-hot-toast";
 
 interface Settings {
   companyName: string;
+  companyShortName?: string;
   address: string;
   phone: string;
   email: string;
@@ -194,6 +196,19 @@ export default function SettingsPage() {
               <div className="sm:col-span-2">
                 <FormField label="Company Name">
                   <input className="input-field" value={settings.companyName} onChange={(e) => update("companyName", e.target.value)} />
+                </FormField>
+              </div>
+              <div className="sm:col-span-2">
+                <FormField label="Short Name (for Estimate Bills)">
+                  <input
+                    className="input-field"
+                    value={settings.companyShortName || ""}
+                    placeholder={companyShortForm(settings.companyName)}
+                    onChange={(e) => update("companyShortName", e.target.value)}
+                  />
+                  <p className="text-xs text-brand-500 mt-1">
+                    Shown on Estimate bills. Leave blank to auto-shorten (e.g. {settings.companyName || "Sagarmatha Light Solution"} → {companyShortForm(settings.companyName)}).
+                  </p>
                 </FormField>
               </div>
               <div className="sm:col-span-2">

@@ -46,6 +46,13 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__deferredInstallPrompt=e;});`,
+          }}
+        />
+      </head>
       <body className={`${inter.variable} ${inter.className} antialiased`}>
         <AuthProvider>
           <CalendarProvider>

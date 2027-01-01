@@ -192,14 +192,47 @@ exports.getSettings = async (req, res) => {
     settings.calendarType = 'bs';
     await settings.save();
   }
-  res.json({ success: true, data: settings });
+  const data = settings.toObject ? settings.toObject() : { ...settings };
+  data.whatsappHasToken = Boolean(data.whatsappAccessToken);
+  delete data.whatsappAccessToken;
+  res.json({ success: true, data });
 };
 
 exports.updateSettings = async (req, res) => {
+  const payload = { ...req.body };
+  delete payload.whatsappHasToken;
+  if (typeof payload.whatsappAccessToken === 'string' && !payload.whatsappAccessToken.trim()) {
+    delete payload.whatsappAccessToken;
+  }
   let settings = await Settings.findOne();
-  if (!settings) settings = await Settings.create(req.body);
-  else settings = await Settings.findByIdAndUpdate(settings._id, req.body, { new: true });
-  res.json({ success: true, data: settings });
+  if (!settings) settings = await Settings.create(payload);
+  else settings = await Settings.findByIdAndUpdate(settings._id, payload, { new: true });
+  const data = settings.toObject ? settings.toObject() : { ...settings };
+  data.whatsappHasToken = Boolean(data.whatsappAccessToken);
+  delete data.whatsappAccessToken;
+  res.json({ success: true, data });
+};
+
+exports.testWhatsApp = async (req, res) => {
+  try {
+    const { sendTestWhatsApp } = require('../services/whatsappService');
+    const result = await sendTestWhatsApp({
+      phone: req.body?.phone,
+      settingsOverride: {
+        whatsappPhoneNumberId: req.body?.whatsappPhoneNumberId,
+        whatsappAccessToken: req.body?.whatsappAccessToken,
+        whatsappApiVersion: req.body?.whatsappApiVersion,
+        whatsappTemplateName: req.body?.whatsappTemplateName,
+        whatsappTemplateLang: req.body?.whatsappTemplateLang,
+      },
+    });
+    if (!result.ok) {
+      return res.status(400).json({ success: false, message: result.error });
+    }
+    res.json({ success: true, message: 'Test WhatsApp message sent!', data: { messageId: result.messageId } });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
 };
 
 exports.getNotifications = async (req, res) => {

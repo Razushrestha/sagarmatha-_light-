@@ -118,7 +118,7 @@ exports.getPurchases = async (req, res) => {
 
     const skip = (page - 1) * limit;
     const [purchases, total] = await Promise.all([
-      Purchase.find(query).populate('supplier', 'name company').populate('warehouse', 'name').populate('createdBy', 'name').sort({ createdAt: -1 }).skip(skip).limit(Number(limit)).lean(),
+      Purchase.find(query).populate('supplier', 'name company phone address pan').populate('warehouse', 'name').populate('createdBy', 'name').sort({ createdAt: -1 }).skip(skip).limit(Number(limit)).lean(),
       Purchase.countDocuments(query),
     ]);
     res.json({ success: true, data: purchases, pagination: { total, page: Number(page), pages: Math.ceil(total / limit) } });
@@ -483,7 +483,7 @@ exports.getSupplierPayments = async (req, res) => {
       .populate('supplier', 'name outstanding')
       .populate('paidFromAccount', 'name code')
       .populate('createdBy', 'name')
-      .populate('purchaseAllocations.purchase', 'invoiceNumber')
+      .populate('purchaseAllocations.purchase', 'invoiceNumber total amountDue createdAt')
       .sort({ voucherDate: -1, createdAt: -1 })
       .limit(Number(limit))
       .lean();
@@ -536,7 +536,14 @@ exports.createSupplierPayment = async (req, res) => {
     const count = await SupplierPayment.countDocuments();
     const paymentNumber = `PV-${String(count + 1).padStart(6, '0')}`;
 
-    let allocations = (purchaseAllocations || []).filter((a) => a.purchase && a.amount > 0);
+    let allocations = (purchaseAllocations || []).filter((a) => a.purchase && Number(a.amount) > 0);
+    const allocatedTotal = allocations.reduce((s, a) => s + (Number(a.amount) || 0), 0);
+    if (allocatedTotal > payableReduction + 0.01) {
+      return res.status(400).json({
+        success: false,
+        message: `Bill allocations (${allocatedTotal.toFixed(2)}) exceed total settlement (${payableReduction.toFixed(2)}).`,
+      });
+    }
 
     if (!allocations.length) {
       const unpaidPurchases = await Purchase.find({
@@ -729,7 +736,11 @@ exports.updateSupplierPayment = async (req, res) => {
         throw new Error(`Payment exceeds supplier balance. Outstanding: ${supplier.outstanding.toFixed(2)}`);
       }
 
-      let allocations = (purchaseAllocations || []).filter((a) => a.purchase && a.amount > 0);
+      let allocations = (purchaseAllocations || []).filter((a) => a.purchase && Number(a.amount) > 0);
+      const allocatedTotal = allocations.reduce((s, a) => s + (Number(a.amount) || 0), 0);
+      if (allocatedTotal > payableReduction + 0.01) {
+        throw new Error(`Bill allocations (${allocatedTotal.toFixed(2)}) exceed total settlement (${payableReduction.toFixed(2)}).`);
+      }
       if (!allocations.length) {
         let unpaidQuery = Purchase.find({
           supplier: nextSupplierId,
