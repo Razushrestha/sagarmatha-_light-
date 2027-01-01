@@ -37,6 +37,14 @@ interface Customer {
   totalPaid: number;
 }
 
+interface SaleItemRow {
+  productName: string;
+  quantity: number;
+  unit?: string;
+  unitPrice: number;
+  subtotal: number;
+}
+
 interface SaleRow {
   _id: string;
   invoiceNumber: string;
@@ -46,6 +54,7 @@ interface SaleRow {
   amountDue: number;
   status: string;
   createdAt: string;
+  items?: SaleItemRow[];
 }
 
 interface PaymentRow {
@@ -57,17 +66,26 @@ interface PaymentRow {
   voucherDate?: string;
   createdAt: string;
   createdBy?: { name: string };
+  sale?: string | { _id?: string; invoiceNumber?: string };
 }
 
 function buildLedger(sales: SaleRow[], payments: PaymentRow[]): StatementLine[] {
   const saleLines: StatementLine[] = sales.map((s) => ({
     key: `sale-${s._id}`,
     date: s.createdAt,
-    particulars: "Sales",
+    particulars: s.type === "estimate" ? "Estimate" : "Sales",
     voucherNo: s.invoiceNumber || "",
     vchType: s.type === "estimate" ? "Estimate" : "Sales",
     debit: s.total,
     credit: 0,
+    items: (s.items || [])
+      .filter((i) => i && i.productName)
+      .map((i) => ({
+        productName: i.productName,
+        quantity: Number(i.quantity) || 0,
+        unitPrice: Number(i.unitPrice) || 0,
+        subtotal: Number(i.subtotal) || 0,
+      })),
   }));
   const payLines: StatementLine[] = [...payments]
     .sort((a, b) => new Date(a.voucherDate || a.createdAt).getTime() - new Date(b.voucherDate || b.createdAt).getTime())
@@ -75,6 +93,12 @@ function buildLedger(sales: SaleRow[], payments: PaymentRow[]): StatementLine[] 
       const isRefund = p.type === "refund";
       const autoNo = `RCV${String(index + 1).padStart(3, "0")}`;
       const voucherNo = p.reference && /^(RCV|PV|CRN)/i.test(p.reference) ? p.reference : autoNo;
+      const saleInvoice =
+        typeof p.sale === "object" && p.sale?.invoiceNumber
+          ? p.sale.invoiceNumber
+          : typeof p.sale === "string"
+            ? sales.find((s) => s._id === p.sale)?.invoiceNumber || ""
+            : "";
       return {
         key: `pay-${p._id}`,
         date: p.voucherDate || p.createdAt,
@@ -84,6 +108,7 @@ function buildLedger(sales: SaleRow[], payments: PaymentRow[]): StatementLine[] 
         vchType: isRefund ? "Refund" : "Receipt",
         debit: isRefund ? p.amount : 0,
         credit: isRefund ? 0 : p.amount,
+        billAllocations: saleInvoice ? [{ invoiceNumber: saleInvoice, amount: p.amount }] : undefined,
       };
     });
   return [...saleLines, ...payLines].sort(
@@ -396,7 +421,7 @@ export default function CustomerDetailPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-brand-50">
-                  <th className="px-4 py-2 text-left text-xs font-semibold text-brand-600">Invoice</th>
+                  <th className="px-4 py-2 text-left text-xs font-semibold text-brand-600">Invoice &amp; Products</th>
                   <th className="px-4 py-2 text-right text-xs font-semibold text-brand-600">Due</th>
                   <th className="px-4 py-2 text-right text-xs font-semibold text-brand-600">Date</th>
                 </tr>
@@ -404,9 +429,20 @@ export default function CustomerDetailPage() {
               <tbody className="divide-y divide-brand-50">
                 {unpaidSales.map((s) => (
                   <tr key={s._id}>
-                    <td className="px-4 py-2.5 font-medium text-brand-800">{s.invoiceNumber}</td>
-                    <td className="px-4 py-2.5 text-right font-semibold text-brand-700">{formatCurrency(s.amountDue)}</td>
-                    <td className="px-4 py-2.5 text-right text-brand-400">{formatDateTime(s.createdAt)}</td>
+                    <td className="px-4 py-2.5 align-top">
+                      <div className="font-medium text-brand-800">{s.invoiceNumber}</div>
+                      {s.items && s.items.length > 0 && (
+                        <ul className="mt-1 space-y-0.5 text-xs text-gray-500">
+                          {s.items.map((item, idx) => (
+                            <li key={idx}>
+                              • {item.productName} × {item.quantity}{item.unit ? ` ${item.unit}` : ""}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-semibold text-brand-700 align-top whitespace-nowrap">{formatCurrency(s.amountDue)}</td>
+                    <td className="px-4 py-2.5 text-right text-brand-400 align-top whitespace-nowrap">{formatDateTime(s.createdAt)}</td>
                   </tr>
                 ))}
               </tbody>

@@ -12,6 +12,7 @@ import { formatCurrency, formatDate } from "@/lib/utils";
 import DateInput from "@/components/ui/DateInput";
 import { todayISO } from "@/lib/nepaliDate";
 import WhatsAppLedgerButton from "@/components/customers/WhatsAppLedgerButton";
+import BillProductsList, { CustomerBillSummary } from "@/components/customers/BillProductsList";
 import { CreditCard, AlertCircle, Settings, BellRing, Users, Clock } from "lucide-react";
 import toast from "react-hot-toast";
 
@@ -34,6 +35,7 @@ interface Debtor {
   totalPaid: number;
   oldestUnpaidInvoice?: string | null;
   oldestUnpaidBillDate?: string | null;
+  unpaidBills?: CustomerBillSummary[];
   daysSinceBill?: number;
   lastPaymentDate?: string | null;
   daysSinceLastPayment?: number | null;
@@ -299,6 +301,7 @@ export default function DebtorsPage() {
           <thead>
             <tr>
               <th className="table-header">Customer</th>
+              <th className="table-header">Bill-wise Products</th>
               <th className="table-header">Phone</th>
               <th className="table-header">Bill / Last Paid</th>
               <th className="table-header">Aging / Follow-Up Status</th>
@@ -309,7 +312,7 @@ export default function DebtorsPage() {
           <tbody className="divide-y divide-brand-50">
             {displayedDebtors.length === 0 ? (
               <tr>
-                <td colSpan={6} className="table-cell text-center py-12 text-gray-400">
+                <td colSpan={7} className="table-cell text-center py-12 text-gray-400">
                   {tab === "followup"
                     ? "No debtors currently due for follow-up in this category"
                     : "No customers with outstanding debt"}
@@ -334,6 +337,9 @@ export default function DebtorsPage() {
                         <p className="text-[11px] text-gray-400 capitalize">{d.customerType}</p>
                       </div>
                     </div>
+                  </td>
+                  <td className="table-cell align-top">
+                    <BillProductsList bills={d.unpaidBills} maxVisible={2} />
                   </td>
                   <td className="table-cell">
                     <div className="flex flex-col items-start">

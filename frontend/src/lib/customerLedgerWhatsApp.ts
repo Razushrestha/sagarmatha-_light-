@@ -7,6 +7,11 @@ type SaleRow = {
   type?: string;
   total: number;
   createdAt: string;
+  items?: Array<{
+    productName: string;
+    quantity: number;
+    unit?: string;
+  }>;
 };
 
 type PaymentRow = {
@@ -35,6 +40,7 @@ type LedgerLine = {
   voucherNo: string;
   debit: number;
   credit: number;
+  itemsText?: string;
 };
 
 function npr(amount: number) {
@@ -60,14 +66,21 @@ export function toWhatsAppPhone(phone: string): string | null {
 }
 
 function buildLedgerLines(sales: SaleRow[], payments: PaymentRow[]): LedgerLine[] {
-  const saleLines: LedgerLine[] = sales.map((s) => ({
-    date: s.createdAt,
-    particulars: "SALES A/C",
-    voucher: s.type === "estimate" ? "Estimate" : "SalesInvoice",
-    voucherNo: s.invoiceNumber || "",
-    debit: s.total,
-    credit: 0,
-  }));
+  const saleLines: LedgerLine[] = sales.map((s) => {
+    const itemsText = (s.items || [])
+      .filter((i) => i && i.productName)
+      .map((i) => `${i.productName} x${i.quantity}${i.unit ? ` ${i.unit}` : ""}`)
+      .join(", ");
+    return {
+      date: s.createdAt,
+      particulars: "SALES A/C",
+      voucher: s.type === "estimate" ? "Estimate" : "SalesInvoice",
+      voucherNo: s.invoiceNumber || "",
+      debit: s.total,
+      credit: 0,
+      itemsText,
+    };
+  });
   const payLines: LedgerLine[] = payments.map((p, idx) => ({
     date: p.voucherDate || p.createdAt,
     particulars: `${(p.method || "cash").toUpperCase()} A/C`,
@@ -124,6 +137,9 @@ export function buildCustomerLedgerWhatsAppText(
     lines.push(
       `${formatDate(line.date)} | ${line.particulars} | ${line.voucher} ${vNo} | Dr ${dr} | Cr ${cr} | Bal ${bal}`
     );
+    if (line.itemsText) {
+      lines.push(`  Products: ${line.itemsText}`);
+    }
   }
 
   if (!ledger.length) {

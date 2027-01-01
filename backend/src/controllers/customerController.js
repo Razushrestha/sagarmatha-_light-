@@ -25,6 +25,29 @@ function mapDebtor(customer) {
   };
 }
 
+function mapSaleBillSummary(sale) {
+  const items = Array.isArray(sale.items)
+    ? sale.items
+        .filter((i) => i && i.productName)
+        .map((i) => ({
+          productName: i.productName,
+          quantity: Number(i.quantity) || 0,
+          unit: i.unit || '',
+          unitPrice: Number(i.unitPrice) || 0,
+          subtotal: Number(i.subtotal) || 0,
+        }))
+    : [];
+  return {
+    _id: sale._id,
+    invoiceNumber: sale.invoiceNumber,
+    type: sale.type,
+    total: Number(sale.total) || 0,
+    amountDue: Number(sale.amountDue) || 0,
+    createdAt: sale.createdAt,
+    items,
+  };
+}
+
 exports.getCustomers = async (req, res) => {
   try {
     const { search } = req.query;
@@ -43,9 +66,33 @@ exports.getCustomers = async (req, res) => {
       Customer.countDocuments(query),
     ]);
 
+    const customerIds = customers.map((c) => c._id);
+    const customerSales = customerIds.length
+      ? await Sale.find(scoped(req, {
+          customer: { $in: customerIds },
+          type: { $in: ['invoice', 'estimate', 'wholesale'] },
+          status: { $ne: 'cancelled' },
+          isHeld: { $ne: true },
+        }))
+          .select('customer invoiceNumber type total amountDue createdAt items.productName items.quantity items.unit items.unitPrice items.subtotal')
+          .sort({ createdAt: -1 })
+          .lean()
+      : [];
+
+    const billsByCustomer = new Map();
+    for (const s of customerSales) {
+      const cid = String(s.customer);
+      const list = billsByCustomer.get(cid) || [];
+      list.push(mapSaleBillSummary(s));
+      billsByCustomer.set(cid, list);
+    }
+
     res.json({
       success: true,
-      data: customers.map(mapDebtor),
+      data: customers.map((c) => ({
+        ...mapDebtor(c),
+        bills: billsByCustomer.get(String(c._id)) || [],
+      })),
       pagination: { total, page, pages: Math.ceil(total / limit) || 1, limit },
     });
   } catch (error) {
@@ -285,7 +332,7 @@ exports.getDebtors = async (req, res) => {
             status: { $ne: 'cancelled' },
             isHeld: { $ne: true },
           }))
-            .select('customer invoiceNumber createdAt amountDue')
+            .select('customer invoiceNumber type total amountDue createdAt items.productName items.quantity items.unit items.unitPrice items.subtotal')
             .sort({ createdAt: 1 })
             .lean(),
           CustomerPayment.find(scoped(req, {
@@ -300,6 +347,7 @@ exports.getDebtors = async (req, res) => {
       : [[], []];
 
     const oldestBillByCustomer = new Map();
+    const unpaidBillsByCustomer = new Map();
     for (const s of unpaidSales) {
       const cid = String(s.customer);
       if (!oldestBillByCustomer.has(cid)) {
@@ -308,6 +356,9 @@ exports.getDebtors = async (req, res) => {
           invoiceNumber: s.invoiceNumber,
         });
       }
+      const list = unpaidBillsByCustomer.get(cid) || [];
+      list.push(mapSaleBillSummary(s));
+      unpaidBillsByCustomer.set(cid, list);
     }
 
     const paymentsByCustomer = new Map();
@@ -343,6 +394,7 @@ exports.getDebtors = async (req, res) => {
       return {
         ...mapDebtor(d),
         oldestUnpaidInvoice: oldestSale?.invoiceNumber || null,
+        unpaidBills: unpaidBillsByCustomer.get(cid) || [],
         ...aging,
       };
     });
@@ -379,8 +431,20 @@ exports.getCustomerLedger = async (req, res) => {
     if (!customer) return res.status(404).json({ success: false, message: 'Customer not found.' });
 
     const [sales, payments] = await Promise.all([
-      Sale.find({ customer: customer._id, type: { $in: ['invoice', 'estimate', 'wholesale'] } }).select('invoiceNumber type total amountPaid amountDue createdAt status').sort({ createdAt: -1 }),
-      CustomerPayment.find({ customer: customer._id }).populate('createdBy', 'name').sort({ createdAt: -1 }),
+      Sale.find({
+        customer: customer._id,
+        type: { $in: ['invoice', 'estimate', 'wholesale'] },
+        status: { $ne: 'cancelled' },
+        isHeld: { $ne: true },
+      })
+        .select('invoiceNumber type total amountPaid amountDue createdAt status items.productName items.quantity items.unit items.unitPrice items.subtotal')
+        .sort({ createdAt: -1 })
+        .lean(),
+      CustomerPayment.find({ customer: customer._id })
+        .populate('createdBy', 'name')
+        .populate('sale', 'invoiceNumber')
+        .sort({ createdAt: -1 })
+        .lean(),
     ]);
 
     res.json({ success: true, data: { customer: mapDebtor(customer), sales, payments } });
