@@ -12,7 +12,6 @@ import { customerAPI } from "@/lib/api";
 import { formatCurrency } from "@/lib/utils";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import WhatsAppLedgerButton from "@/components/customers/WhatsAppLedgerButton";
-import BillProductsList, { CustomerBillSummary } from "@/components/customers/BillProductsList";
 import { Plus, Search, Users, Pencil, Trash2 } from "lucide-react";
 import toast from "react-hot-toast";
 
@@ -33,7 +32,6 @@ interface Customer {
   debtAmount?: number;
   creditAmount?: number;
   creditLimit: number;
-  bills?: CustomerBillSummary[];
 }
 
 const emptyForm = {
@@ -218,7 +216,6 @@ export default function CustomersPage() {
             <thead>
               <tr>
                 <th className="table-header">Customer</th>
-                <th className="table-header">Bills</th>
                 <th className="table-header">Phone</th>
                 <th className="table-header">Type</th>
                 <th className="table-header">Total Purchases</th>
@@ -231,11 +228,11 @@ export default function CustomersPage() {
             <tbody className="divide-y divide-brand-50">
               {loading ? (
                 [...Array(4)].map((_, i) => (
-                  <tr key={i}><td colSpan={9} className="table-cell"><div className="h-10 bg-brand-50 rounded animate-pulse" /></td></tr>
+                  <tr key={i}><td colSpan={8} className="table-cell"><div className="h-10 bg-brand-50 rounded animate-pulse" /></td></tr>
                 ))
               ) : customers.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="table-cell text-center py-12 text-gray-400">
+                  <td colSpan={8} className="table-cell text-center py-12 text-gray-400">
                     <Users className="w-12 h-12 mx-auto mb-2 opacity-50" />No customers found
                   </td>
                 </tr>
@@ -252,9 +249,6 @@ export default function CustomersPage() {
                         </Link>
                         {c.company && <p className="text-xs text-gray-400">{c.company}</p>}
                       </div>
-                    </td>
-                    <td className="table-cell">
-                      <BillProductsList bills={c.bills} maxVisible={3} onBillUpdated={() => loadCustomers()} />
                     </td>
                     <td className="table-cell">
                       <div className="flex flex-col items-start">
