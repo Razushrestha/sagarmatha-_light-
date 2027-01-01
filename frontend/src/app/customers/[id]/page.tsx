@@ -244,8 +244,7 @@ export default function CustomerDetailPage() {
     return (
       <DashboardLayout>
         <div className="h-64 bg-brand-50 rounded-xl animate-pulse" />
-        <BillItemsModal bill={selectedBill} onClose={() => setSelectedBill(null)} />
-    </DashboardLayout>
+      </DashboardLayout>
     );
   }
 
@@ -253,8 +252,7 @@ export default function CustomerDetailPage() {
     return (
       <DashboardLayout>
         <p className="text-brand-500">Customer not found.</p>
-        <BillItemsModal bill={selectedBill} onClose={() => setSelectedBill(null)} />
-    </DashboardLayout>
+      </DashboardLayout>
     );
   }
 
@@ -472,7 +470,7 @@ export default function CustomerDetailPage() {
           }}
         />
       </div>
-      <BillItemsModal bill={selectedBill} onClose={() => setSelectedBill(null)} />
+      <BillItemsModal bill={selectedBill} onClose={() => setSelectedBill(null)} onBillUpdated={load} />
     </DashboardLayout>
   );
 }

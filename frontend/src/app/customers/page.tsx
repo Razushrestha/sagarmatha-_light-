@@ -254,7 +254,7 @@ export default function CustomersPage() {
                       </div>
                     </td>
                     <td className="table-cell">
-                      <BillProductsList bills={c.bills} maxVisible={3} />
+                      <BillProductsList bills={c.bills} maxVisible={3} onBillUpdated={() => loadCustomers()} />
                     </td>
                     <td className="table-cell">
                       <div className="flex flex-col items-start">

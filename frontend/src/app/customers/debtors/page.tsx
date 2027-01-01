@@ -339,7 +339,7 @@ export default function DebtorsPage() {
                     </div>
                   </td>
                   <td className="table-cell">
-                    <BillProductsList bills={d.unpaidBills} maxVisible={3} />
+                    <BillProductsList bills={d.unpaidBills} maxVisible={3} onBillUpdated={load} />
                   </td>
                   <td className="table-cell">
                     <div className="flex flex-col items-start">
