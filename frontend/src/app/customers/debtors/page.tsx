@@ -301,7 +301,7 @@ export default function DebtorsPage() {
           <thead>
             <tr>
               <th className="table-header">Customer</th>
-              <th className="table-header">Bill-wise Products</th>
+              <th className="table-header">Bills</th>
               <th className="table-header">Phone</th>
               <th className="table-header">Bill / Last Paid</th>
               <th className="table-header">Aging / Follow-Up Status</th>
@@ -338,8 +338,8 @@ export default function DebtorsPage() {
                       </div>
                     </div>
                   </td>
-                  <td className="table-cell align-top">
-                    <BillProductsList bills={d.unpaidBills} maxVisible={2} />
+                  <td className="table-cell">
+                    <BillProductsList bills={d.unpaidBills} maxVisible={3} />
                   </td>
                   <td className="table-cell">
                     <div className="flex flex-col items-start">

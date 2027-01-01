@@ -218,7 +218,7 @@ export default function CustomersPage() {
             <thead>
               <tr>
                 <th className="table-header">Customer</th>
-                <th className="table-header">Bill-wise Products</th>
+                <th className="table-header">Bills</th>
                 <th className="table-header">Phone</th>
                 <th className="table-header">Type</th>
                 <th className="table-header">Total Purchases</th>
@@ -253,8 +253,8 @@ export default function CustomersPage() {
                         {c.company && <p className="text-xs text-gray-400">{c.company}</p>}
                       </div>
                     </td>
-                    <td className="table-cell align-top">
-                      <BillProductsList bills={c.bills} maxVisible={2} />
+                    <td className="table-cell">
+                      <BillProductsList bills={c.bills} maxVisible={3} />
                     </td>
                     <td className="table-cell">
                       <div className="flex flex-col items-start">

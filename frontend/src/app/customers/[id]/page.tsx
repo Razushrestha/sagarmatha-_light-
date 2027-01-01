@@ -18,6 +18,7 @@ import {
   printAccountLedger,
 } from "@/lib/ledgerStatement";
 import AccountLedgerTable from "@/components/ledger/AccountLedgerTable";
+import { BillItemsModal, CustomerBillSummary } from "@/components/customers/BillProductsList";
 import { todayISO } from "@/lib/nepaliDate";
 import DateInput from "@/components/ui/DateInput";
 
@@ -135,6 +136,7 @@ export default function CustomerDetailPage() {
   const [voucherDate, setVoucherDate] = useState(todayISO());
   const [saving, setSaving] = useState(false);
   const [companyName, setCompanyName] = useState(COMPANY.name);
+  const [selectedBill, setSelectedBill] = useState<CustomerBillSummary | null>(null);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -250,7 +252,8 @@ export default function CustomerDetailPage() {
     return (
       <DashboardLayout>
         <div className="h-64 bg-brand-50 rounded-xl animate-pulse" />
-      </DashboardLayout>
+        <BillItemsModal bill={selectedBill} onClose={() => setSelectedBill(null)} />
+    </DashboardLayout>
     );
   }
 
@@ -258,7 +261,8 @@ export default function CustomerDetailPage() {
     return (
       <DashboardLayout>
         <p className="text-brand-500">Customer not found.</p>
-      </DashboardLayout>
+        <BillItemsModal bill={selectedBill} onClose={() => setSelectedBill(null)} />
+    </DashboardLayout>
     );
   }
 
@@ -421,28 +425,26 @@ export default function CustomerDetailPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-brand-50">
-                  <th className="px-4 py-2 text-left text-xs font-semibold text-brand-600">Invoice &amp; Products</th>
+                  <th className="px-4 py-2 text-left text-xs font-semibold text-brand-600">Invoice</th>
                   <th className="px-4 py-2 text-right text-xs font-semibold text-brand-600">Due</th>
                   <th className="px-4 py-2 text-right text-xs font-semibold text-brand-600">Date</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-brand-50">
                 {unpaidSales.map((s) => (
-                  <tr key={s._id}>
-                    <td className="px-4 py-2.5 align-top">
-                      <div className="font-medium text-brand-800">{s.invoiceNumber}</div>
-                      {s.items && s.items.length > 0 && (
-                        <ul className="mt-1 space-y-0.5 text-xs text-gray-500">
-                          {s.items.map((item, idx) => (
-                            <li key={idx}>
-                              • {item.productName} × {item.quantity}{item.unit ? ` ${item.unit}` : ""}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
+                  <tr key={s._id} className="hover:bg-brand-50/40">
+                    <td className="px-4 py-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedBill(s)}
+                        title="Click to view products in this bill"
+                        className="font-medium text-brand-800 hover:text-brand-950 hover:underline cursor-pointer text-left"
+                      >
+                        {s.invoiceNumber}
+                      </button>
                     </td>
-                    <td className="px-4 py-2.5 text-right font-semibold text-brand-700 align-top whitespace-nowrap">{formatCurrency(s.amountDue)}</td>
-                    <td className="px-4 py-2.5 text-right text-brand-400 align-top whitespace-nowrap">{formatDateTime(s.createdAt)}</td>
+                    <td className="px-4 py-2.5 text-right font-semibold text-brand-700 whitespace-nowrap">{formatCurrency(s.amountDue)}</td>
+                    <td className="px-4 py-2.5 text-right text-brand-400 whitespace-nowrap">{formatDateTime(s.createdAt)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -472,6 +474,7 @@ export default function CustomerDetailPage() {
           closing={closingBalance}
         />
       </div>
+      <BillItemsModal bill={selectedBill} onClose={() => setSelectedBill(null)} />
     </DashboardLayout>
   );
 }
