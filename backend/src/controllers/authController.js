@@ -3,12 +3,32 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const Tenant = require('../models/Tenant');
 const Settings = require('../models/Settings');
-const { DEFAULT_ROLES } = require('../config/permissions');
+const { PERMISSIONS, PERMISSION_GROUPS, DEFAULT_ROLES } = require('../config/permissions');
 const { createAuditLog } = require('../middleware/audit');
 const { cookieOptions } = require('../config/env');
 const { runWithTenant } = require('../utils/tenantContext');
 const { shopLoginBlocked, assertUserLimit, subscriptionSnapshot } = require('../services/planService');
 const { industryProfile } = require('../config/industry');
+const { cacheDelPattern } = require('../utils/cache');
+
+function sanitizePermissions(raw) {
+  if (!Array.isArray(raw)) return null;
+  const seen = new Set();
+  const clean = [];
+  for (const p of raw) {
+    if (typeof p === 'string' && Object.prototype.hasOwnProperty.call(PERMISSIONS, p) && !seen.has(p)) {
+      seen.add(p);
+      clean.push(p);
+    }
+  }
+  return clean;
+}
+
+function samePermissionSet(a, b) {
+  if (a.length !== b.length) return false;
+  const setA = new Set(a);
+  return b.every((p) => setA.has(p));
+}
 
 const WEAK_PASSWORDS = new Set(['admin123', 'password', '123456', 'nepatronix', 'changeme']);
 
@@ -57,29 +77,63 @@ async function authPayload(user, tenant) {
 
 exports.register = async (req, res) => {
   try {
-    const { name, email, password, phone, role } = req.body;
+    const name = String(req.body.name || '').trim();
+    const email = String(req.body.email || '').toLowerCase().trim();
+    const password = String(req.body.password || '');
+    const phone = req.body.phone != null ? String(req.body.phone).trim() : '';
+    const role = String(req.body.role || 'sales_staff').trim();
+
+    if (!name) {
+      return res.status(400).json({ success: false, message: 'Name is required.' });
+    }
+    if (!email) {
+      return res.status(400).json({ success: false, message: 'Email is required.' });
+    }
+    if (password.length < 6) {
+      return res.status(400).json({ success: false, message: 'Password must be at least 6 characters.' });
+    }
+    if (!DEFAULT_ROLES[role] || role === 'platform_admin') {
+      return res.status(400).json({ success: false, message: 'Invalid role selected.' });
+    }
+    if (role === 'super_admin' && req.user?.role !== 'super_admin') {
+      return res.status(403).json({ success: false, message: 'Only Super Admin can create another Super Admin.' });
+    }
 
     const existing = await User.findOne({ email });
     if (existing) {
       return res.status(400).json({ success: false, message: 'Email already registered.' });
     }
 
-    if (role === 'platform_admin') {
-      return res.status(403).json({ success: false, message: 'Cannot assign platform admin from a shop.' });
-    }
-
     if (req.tenant) {
       await assertUserLimit(req.tenant);
     }
+
+    const requestedPermissions = sanitizePermissions(req.body.permissions);
+    const defaultPerms = DEFAULT_ROLES[role]?.permissions || [];
+    const customPermissions =
+      requestedPermissions && !samePermissionSet(requestedPermissions, defaultPerms)
+        ? requestedPermissions
+        : [];
 
     const user = await User.create({
       name,
       email,
       password,
       phone,
-      role: role || 'sales_staff',
+      role,
+      permissions: customPermissions,
       tenantId: req.tenantId,
     });
+
+    await createAuditLog(
+      req.user._id,
+      'create',
+      'user',
+      user._id,
+      null,
+      { email: user.email, role: user.role, customPermissions: customPermissions.length > 0 },
+      req
+    );
 
     res.status(201).json({
       success: true,
@@ -287,17 +341,36 @@ exports.getUsers = async (req, res) => {
   }
 };
 
-exports.getRoles = async (_req, res) => {
+exports.getRoles = async (req, res) => {
   try {
+    const profile = industryProfile(req.tenant);
+    const modules = profile?.modules || {};
     const roles = Object.entries(DEFAULT_ROLES)
-      .filter(([key]) => key !== 'platform_admin')
+      .filter(([key, config]) => {
+        if (key === 'platform_admin') return false;
+        if (config.module && !modules[config.module]) return false;
+        return true;
+      })
       .map(([key, config]) => ({
-      key,
-      name: config.name,
-      description: config.description,
-      landingPage: config.landingPage,
-    }));
-    res.json({ success: true, data: roles });
+        key,
+        name: config.name,
+        description: config.description,
+        landingPage: config.landingPage,
+        permissions: config.permissions || [],
+      }));
+
+    const permissionGroups = PERMISSION_GROUPS
+      .filter((group) => !group.module || modules[group.module])
+      .map((group) => ({
+        key: group.key,
+        label: group.label,
+        permissions: group.permissions.map((permKey) => ({
+          key: permKey,
+          label: PERMISSIONS[permKey] || permKey,
+        })),
+      }));
+
+    res.json({ success: true, data: roles, permissionGroups, permissions: PERMISSIONS });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -305,7 +378,7 @@ exports.getRoles = async (_req, res) => {
 
 exports.updateUser = async (req, res) => {
   try {
-    const { name, email, password, phone, role, salaryMonthly } = req.body;
+    const { name, email, password, phone, role, salaryMonthly, permissions, isActive } = req.body;
     const actor = req.user;
     const user = await User.findById(req.params.id).select('+password');
     if (!user) return res.status(404).json({ success: false, message: 'User not found.' });
@@ -327,11 +400,15 @@ exports.updateUser = async (req, res) => {
       }
     }
 
-    if (user.role === 'super_admin' && role && role !== 'super_admin') {
+    if (user.role === 'super_admin' && ((role && role !== 'super_admin') || isActive === false)) {
       const remaining = await User.countDocuments({ role: 'super_admin', isActive: true, _id: { $ne: user._id } });
       if (remaining < 1) {
-        return res.status(400).json({ success: false, message: 'Keep at least one Super Admin.' });
+        return res.status(400).json({ success: false, message: 'Keep at least one active Super Admin.' });
       }
+    }
+
+    if (isActive === false && String(user._id) === String(actor._id)) {
+      return res.status(400).json({ success: false, message: 'You cannot disable your own login.' });
     }
 
     if (email != null) {
@@ -343,6 +420,7 @@ exports.updateUser = async (req, res) => {
     }
     if (name != null && String(name).trim()) user.name = String(name).trim();
     if (phone != null) user.phone = String(phone).trim();
+    if (typeof isActive === 'boolean') user.isActive = isActive;
     if (salaryMonthly != null) {
       const salary = Number(salaryMonthly);
       if (!Number.isFinite(salary) || salary < 0) {
@@ -350,7 +428,18 @@ exports.updateUser = async (req, res) => {
       }
       user.salaryMonthly = salary;
     }
-    if (role && DEFAULT_ROLES[role] && role !== 'platform_admin') user.role = role;
+    if (role && DEFAULT_ROLES[role] && role !== 'platform_admin') {
+      const roleChanged = user.role !== role;
+      user.role = role;
+      if (roleChanged && !Array.isArray(permissions)) {
+        user.permissions = [];
+      }
+    }
+    if (Array.isArray(permissions)) {
+      const cleanPerms = sanitizePermissions(permissions);
+      const defaultPerms = DEFAULT_ROLES[user.role]?.permissions || [];
+      user.permissions = samePermissionSet(cleanPerms, defaultPerms) ? [] : cleanPerms;
+    }
     if (password) {
       if (String(password).length < 6) {
         return res.status(400).json({ success: false, message: 'Password must be at least 6 characters.' });
@@ -359,13 +448,14 @@ exports.updateUser = async (req, res) => {
     }
 
     await user.save();
+    await cacheDelPattern(`erp:auth:user:${user._id}`);
     await createAuditLog(
       actor._id,
       'update',
       'user',
       user._id,
       null,
-      { email: user.email, role: user.role, passwordChanged: Boolean(password) },
+      { email: user.email, role: user.role, isActive: user.isActive, passwordChanged: Boolean(password) },
       req
     );
 
@@ -377,6 +467,7 @@ exports.updateUser = async (req, res) => {
         email: user.email,
         phone: user.phone,
         role: user.role,
+        permissions: user.permissions || [],
         salaryMonthly: user.salaryMonthly || 0,
         isActive: user.isActive,
       },

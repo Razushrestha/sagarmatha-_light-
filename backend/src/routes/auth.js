@@ -13,6 +13,6 @@ router.post('/change-password', protect, authController.changePassword);
 router.get('/users', protect, requireShopTenant, authorize('users:manage', 'settings:manage'), authController.getUsers);
 router.get('/roles', protect, requireShopTenant, authorize('users:manage', 'settings:manage'), authController.getRoles);
 router.put('/users/:id', protect, requireShopTenant, authorize('users:manage', 'settings:manage'), authController.updateUser);
-router.post('/register', protect, requireShopTenant, authorize('users:manage'), authController.register);
+router.post('/register', protect, requireShopTenant, authorize('users:manage', 'settings:manage'), authController.register);
 
 module.exports = router;
