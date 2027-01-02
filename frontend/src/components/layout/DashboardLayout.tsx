@@ -158,7 +158,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <div className="bg-sky-50 text-sky-950 text-sm px-4 py-2">
             {user.subscription.trialExpired
               ? "Trial has ended. Ask Nepatronix to activate this shop."
-              : `3-month free trial · ends ${user.subscription.trialEndsAt ? new Date(user.subscription.trialEndsAt).toLocaleDateString() : "soon"}.`}
+              : `1-week free trial · ends ${user.subscription.trialEndsAt ? new Date(user.subscription.trialEndsAt).toLocaleDateString() : "soon"}.`}
           </div>
         )}
         {user.subscription?.limits.storageGb != null &&

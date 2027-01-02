@@ -6,7 +6,7 @@ import PlatformLayout from "@/components/layout/PlatformLayout";
 import { platformAPI } from "@/lib/api";
 
 interface Settings {
-  trialMonths: number;
+  trialDays: number;
   defaultPlan: string;
   defaultStorageGb: number;
   imageMaxPx: number;
@@ -16,7 +16,7 @@ interface Settings {
 }
 
 const empty: Settings = {
-  trialMonths: 3,
+  trialDays: 7,
   defaultPlan: "starter",
   defaultStorageGb: 10,
   imageMaxPx: 1280,
@@ -56,8 +56,8 @@ export default function PlatformSettingsPage() {
       <p className="text-sm text-slate-500 mt-1 mb-6">Defaults for new shops. Existing shops keep their own trial, plan and images.</p>
 
       <form onSubmit={save} className="max-w-xl bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 space-y-4">
-        <label className="block text-sm font-medium text-slate-700">Default trial (months)</label>
-        <input type="number" min={1} max={24} className="platform-input" value={form.trialMonths} onChange={(e) => setForm({ ...form, trialMonths: Number(e.target.value) })} />
+        <label className="block text-sm font-medium text-slate-700">Default trial (days)</label>
+        <input type="number" min={1} max={365} className="platform-input" value={form.trialDays} onChange={(e) => setForm({ ...form, trialDays: Number(e.target.value) })} />
 
         <label className="block text-sm font-medium text-slate-700">Default plan (public signup)</label>
         <select className="platform-input" value={form.defaultPlan} onChange={(e) => setForm({ ...form, defaultPlan: e.target.value })}>

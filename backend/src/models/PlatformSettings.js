@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 
 const platformSettingsSchema = new mongoose.Schema({
   key: { type: String, default: 'global', unique: true },
+  trialDays: { type: Number, default: 7, min: 1, max: 365 },
   trialMonths: { type: Number, default: 3, min: 1, max: 24 },
   defaultPlan: { type: String, enum: ['starter', 'business', 'enterprise'], default: 'starter' },
   defaultStorageGb: { type: Number, enum: [10, 30, 50, 100], default: 10 },

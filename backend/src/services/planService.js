@@ -3,6 +3,7 @@ const User = require('../models/User');
 const { getTenantId } = require('../utils/tenantContext');
 const { usedStorageBytes } = require('../utils/storageUsage');
 
+const TRIAL_DAYS = Number(process.env.TRIAL_DAYS || 7);
 const TRIAL_MONTHS = Number(process.env.TRIAL_MONTHS || 3);
 const ARCHIVE_DAYS = 90;
 const STORAGE_OPTIONS_GB = [10, 30, 50, 100];
@@ -14,23 +15,23 @@ const PLAN_LIMITS = {
   enterprise: { users: 50, storageGb: 50 },
 };
 
-function addMonths(from, months) {
+function addDays(from, days) {
   const d = new Date(from);
-  d.setMonth(d.getMonth() + months);
+  d.setDate(d.getDate() + days);
   return d;
 }
 
-function trialMonths() {
+function trialDays() {
   try {
     const { getCached } = require('./platformSettings');
-    return Number(getCached().trialMonths || TRIAL_MONTHS);
+    return Number(getCached().trialDays || TRIAL_DAYS);
   } catch {
-    return TRIAL_MONTHS;
+    return TRIAL_DAYS;
   }
 }
 
 function trialPeriodEnd(from = new Date()) {
-  return addMonths(from, trialMonths());
+  return addDays(from, trialDays());
 }
 
 function limitsFor(tenant) {
@@ -58,7 +59,7 @@ function isPaidExpired(tenant) {
   return new Date(tenant.paidUntil).getTime() < Date.now();
 }
 
-function isTrialEndingSoon(tenant, days = 7) {
+function isTrialEndingSoon(tenant, days = 3) {
   if (!tenant || tenant.status !== 'trial' || isTrialExpired(tenant)) return false;
   const ends = trialEndsAt(tenant);
   if (!ends) return false;
@@ -99,7 +100,7 @@ function shopLoginBlocked(tenant) {
   if (isTrialExpired(tenant)) {
     return {
       blocked: true,
-      message: 'Your 3-month trial has ended. Ask Nepatronix to activate this shop.',
+      message: 'Your 1-week free trial has ended. Ask Nepatronix to activate this shop.',
     };
   }
   return { blocked: false, message: null };
