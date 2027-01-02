@@ -25,4 +25,10 @@ router.patch('/repairs/:id', requireModule('repairs'), authorize('repair:update'
 router.post('/repairs/:id/parts', requireModule('repairs'), authorize('repair:parts', 'repair:update'), musicController.issueRepairPart);
 router.post('/repairs/:id/bill', requireModule('repairs'), authorize('invoice:create', 'pos:access', 'repair:assign'), musicController.billRepairJob);
 
+// Instrument rentals
+router.get('/rentals', requireModule('rentals'), authorize('pos:access', 'invoice:read', 'serial:manage'), musicController.getRentals);
+router.post('/rentals', requireModule('rentals'), authorize('pos:access', 'invoice:create', 'serial:manage'), musicController.createRental);
+router.post('/rentals/:id/handover', requireModule('rentals'), authorize('pos:access', 'invoice:create', 'serial:manage'), musicController.handoverRental);
+router.post('/rentals/:id/return', requireModule('rentals'), authorize('pos:access', 'invoice:create', 'serial:manage'), musicController.returnRental);
+
 module.exports = router;

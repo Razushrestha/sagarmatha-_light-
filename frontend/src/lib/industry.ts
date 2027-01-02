@@ -55,7 +55,7 @@ export const DEFAULT_MODULES: Record<Industry, ShopModules> = {
   music: {
     partners: false, warranty: true, quotations: true, projects: false,
     tinting: false, recipes: false, tables: false, shifts: true, rooms: false, housekeeping: false,
-    serials: true, repairs: true, rentals: false,
+    serials: true, repairs: true, rentals: true,
   },
 };
 

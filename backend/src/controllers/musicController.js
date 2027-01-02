@@ -1,6 +1,7 @@
 const SerialUnit = require('../models/SerialUnit');
 const RepairJob = require('../models/RepairJob');
 const WarrantyClaim = require('../models/WarrantyClaim');
+const Rental = require('../models/Rental');
 const Product = require('../models/Product');
 const Sale = require('../models/Sale');
 const User = require('../models/User');
@@ -750,6 +751,186 @@ exports.billRepairJob = async (req, res) => {
         sale: result.sale,
       },
     });
+  } catch (error) {
+    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+  }
+};
+
+/* ===========================
+   INSTRUMENT RENTALS (PHASE 3)
+=========================== */
+
+exports.getRentals = async (req, res) => {
+  try {
+    const query = scoped(req);
+    if (req.query.status) query.status = req.query.status;
+    const rentals = await Rental.find(query)
+      .populate('customer', 'name phone')
+      .populate('items.serialUnit', 'serialNumber status')
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+    res.json({ success: true, data: rentals });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+exports.createRental = async (req, res) => {
+  try {
+    const {
+      customer,
+      customerName,
+      customerPhone,
+      serialUnitIds,
+      dailyRate = 0,
+      startDate,
+      expectedReturnDate,
+      depositAmount = 0,
+      handoverChecklist = '',
+      handoverNow = false,
+      notes,
+    } = req.body;
+
+    const ids = Array.isArray(serialUnitIds) ? serialUnitIds.filter(Boolean) : [];
+    if (!customerName || !ids.length || !startDate || !expectedReturnDate) {
+      return res.status(400).json({
+        success: false,
+        message: 'Customer name, at least one serial unit, start date, and return date are required.',
+      });
+    }
+
+    const start = new Date(startDate);
+    const end = new Date(expectedReturnDate);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) {
+      return res.status(400).json({ success: false, message: 'Invalid rental date range.' });
+    }
+
+    const rental = await withOptionalTransaction(async (session) => {
+      const targetSerialStatus = handoverNow ? 'rented' : 'reserved';
+      const rentalItems = [];
+      const days = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (24 * 60 * 60 * 1000)));
+
+      for (const sid of ids) {
+        const unit = await SerialUnit.findOneAndUpdate(
+          scoped(req, { _id: sid, status: { $in: ['available', 'display', 'demo'] } }),
+          { $set: { status: targetSerialStatus } },
+          { new: true, ...sessionOpts(session) }
+        ).populate('product', 'name');
+        if (!unit) {
+          const err = new Error('One or more selected serial units are not available for rent.');
+          err.statusCode = 409;
+          throw err;
+        }
+        rentalItems.push({
+          product: unit.product?._id || unit.product,
+          productName: unit.product?.name || 'Instrument',
+          serialUnit: unit._id,
+          serialNumber: unit.serialNumber,
+          dailyRate: Number(dailyRate) || 0,
+          handoverChecklist,
+        });
+      }
+
+      const rentalNumber = await nextSequentialNumber(Rental, 'rentalNumber', 'RNT');
+      const rentalCharge = rentalItems.reduce((s, i) => s + (Number(i.dailyRate) || 0) * days, 0);
+      const [created] = await Rental.create([{
+        rentalNumber,
+        customer: customer || undefined,
+        customerName,
+        customerPhone,
+        items: rentalItems,
+        startDate: start,
+        expectedReturnDate: end,
+        depositAmount: Number(depositAmount) || 0,
+        rentalCharge,
+        status: handoverNow ? 'active' : 'reserved',
+        notes,
+        createdBy: req.user._id,
+      }], sessionOpts(session));
+
+      await createAuditLog(req.user._id, 'create', 'rental', created._id, null, {
+        rentalNumber,
+        units: rentalItems.map((i) => i.serialNumber),
+      }, req);
+
+      return created;
+    });
+
+    res.status(201).json({ success: true, data: rental });
+  } catch (error) {
+    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+  }
+};
+
+exports.handoverRental = async (req, res) => {
+  try {
+    const rental = await withOptionalTransaction(async (session) => {
+      const doc = await Rental.findOne(scoped(req, { _id: req.params.id })).session(session || null);
+      mustBelongToShop(doc, req, 'Rental not found.');
+      if (doc.status !== 'reserved') {
+        const err = new Error(`Only reserved rentals can be handed over (current: ${doc.status}).`);
+        err.statusCode = 400;
+        throw err;
+      }
+      doc.status = 'active';
+      if (req.body.handoverChecklist) {
+        doc.items.forEach((item) => { item.handoverChecklist = req.body.handoverChecklist; });
+      }
+      await doc.save(sessionOpts(session));
+      await SerialUnit.updateMany(
+        { _id: { $in: doc.items.map((i) => i.serialUnit) } },
+        { $set: { status: 'rented' } },
+        sessionOpts(session)
+      );
+      await createAuditLog(req.user._id, 'update', 'rental', doc._id, null, { status: 'active' }, req);
+      return doc;
+    });
+    res.json({ success: true, data: rental });
+  } catch (error) {
+    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+  }
+};
+
+exports.returnRental = async (req, res) => {
+  try {
+    const { lateFee = 0, damageFee = 0, returnCondition = 'available', notes } = req.body;
+    const validConditions = ['available', 'damaged', 'in_repair'];
+    const nextCondition = validConditions.includes(returnCondition) ? returnCondition : 'available';
+
+    const rental = await withOptionalTransaction(async (session) => {
+      const doc = await Rental.findOne(scoped(req, { _id: req.params.id })).session(session || null);
+      mustBelongToShop(doc, req, 'Rental not found.');
+      if (!['reserved', 'active', 'overdue'].includes(doc.status)) {
+        const err = new Error(`Rental is already ${doc.status}.`);
+        err.statusCode = 400;
+        throw err;
+      }
+      doc.actualReturnDate = new Date();
+      doc.lateFee = Math.max(0, Number(lateFee) || 0);
+      doc.damageFee = Math.max(0, Number(damageFee) || 0);
+      doc.depositRefunded = Math.max(0, (Number(doc.depositAmount) || 0) - doc.lateFee - doc.damageFee);
+      doc.status = 'returned';
+      if (notes) doc.notes = [doc.notes, notes].filter(Boolean).join('\n');
+      doc.items.forEach((item) => { item.returnCondition = nextCondition; });
+      await doc.save(sessionOpts(session));
+
+      await SerialUnit.updateMany(
+        { _id: { $in: doc.items.map((i) => i.serialUnit) } },
+        { $set: { status: nextCondition } },
+        sessionOpts(session)
+      );
+
+      await createAuditLog(req.user._id, 'update', 'rental', doc._id, null, {
+        status: 'returned',
+        lateFee: doc.lateFee,
+        damageFee: doc.damageFee,
+        depositRefunded: doc.depositRefunded,
+      }, req);
+      return doc;
+    });
+
+    res.json({ success: true, data: rental });
   } catch (error) {
     res.status(error.statusCode || 500).json({ success: false, message: error.message });
   }

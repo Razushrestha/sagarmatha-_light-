@@ -271,6 +271,10 @@ export const musicAPI = {
   updateRepair: (id: string, data: object) => api.patch(`/music/repairs/${id}`, data),
   issueRepairPart: (id: string, data: object) => api.post(`/music/repairs/${id}/parts`, data),
   billRepair: (id: string, data?: object) => api.post(`/music/repairs/${id}/bill`, data || {}),
+  getRentals: (params?: Record<string, string>) => api.get("/music/rentals", { params }),
+  createRental: (data: object) => api.post("/music/rentals", data),
+  handoverRental: (id: string, data?: object) => api.post(`/music/rentals/${id}/handover`, data || {}),
+  returnRental: (id: string, data?: object) => api.post(`/music/rentals/${id}/return`, data || {}),
 };
 
 export const accountingAPI = {

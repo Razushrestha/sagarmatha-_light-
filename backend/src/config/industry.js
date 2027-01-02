@@ -90,7 +90,7 @@ const DEFAULT_MODULES = {
     housekeeping: false,
     serials: true,
     repairs: true,
-    rentals: false,
+    rentals: true,
   },
 };
 
