@@ -19,6 +19,7 @@ export type ProductFormState = {
   description: string;
   purchasePrice: string;
   sellingPrice: string;
+  minSellingPrice?: string;
   wholesalePrice: string;
   dealerPrice?: string;
   minStock: string;
@@ -28,6 +29,11 @@ export type ProductFormState = {
   vatInclusive: boolean;
   vatRate: string;
   commissionPercent: string;
+  trackSerial?: boolean;
+  warrantyMonths?: string;
+  color?: string;
+  size?: string;
+  variantLabel?: string;
   paintRole?: string;
   packLitres?: string;
   kitchenStation?: string;
@@ -44,6 +50,7 @@ export const emptyProductForm: ProductFormState = {
   description: "",
   purchasePrice: "",
   sellingPrice: "",
+  minSellingPrice: "",
   wholesalePrice: "",
   dealerPrice: "",
   minStock: "5",
@@ -53,6 +60,11 @@ export const emptyProductForm: ProductFormState = {
   vatInclusive: true,
   vatRate: "13",
   commissionPercent: "5",
+  trackSerial: false,
+  warrantyMonths: "0",
+  color: "",
+  size: "",
+  variantLabel: "",
   paintRole: "stock",
   packLitres: "",
   kitchenStation: "",
@@ -77,12 +89,18 @@ export function productPayload(form: ProductFormState, images: string[], existin
     images,
     purchasePrice: parseFloat(form.purchasePrice) || 0,
     sellingPrice: parseFloat(form.sellingPrice) || 0,
+    minSellingPrice: form.minSellingPrice ? parseFloat(form.minSellingPrice) : undefined,
     wholesalePrice: form.wholesalePrice ? parseFloat(form.wholesalePrice) : undefined,
     dealerPrice: form.dealerPrice ? parseFloat(form.dealerPrice) : undefined,
     minStock: Number(form.minStock),
     currentStock: Number(form.currentStock),
     vatRate: parseFloat(form.vatRate) || 0,
     commissionPercent: parseFloat(form.commissionPercent) || 0,
+    trackSerial: Boolean(form.trackSerial),
+    warrantyMonths: Number(form.warrantyMonths) || 0,
+    color: form.color || undefined,
+    size: form.size || undefined,
+    variantLabel: form.variantLabel || undefined,
     attrs,
   };
 }
@@ -126,6 +144,8 @@ export default function ProductFormFields({
   const showCommission = hasModule("partners");
   const tintingOn = hasModule("tinting");
   const recipesOn = hasModule("recipes");
+  const serialsOn = hasModule("serials");
+  const warrantyOn = hasModule("warranty");
   const tinted = form.paintRole === "tinted";
   const [addUnitOpen, setAddUnitOpen] = useState(false);
   const [unitName, setUnitName] = useState("");
@@ -258,6 +278,11 @@ export default function ProductFormFields({
             <FormField label={sellingLabel} required>
               <input type="number" step="any" min="0" className="input-field" value={form.sellingPrice} onChange={(e) => update("sellingPrice", e.target.value)} required={htmlRequired} />
             </FormField>
+            {serialsOn && (
+              <FormField label="Min Selling Price">
+                <input type="number" step="any" min="0" className="input-field" value={form.minSellingPrice || ""} onChange={(e) => update("minSellingPrice", e.target.value)} placeholder="Owner approval below" />
+              </FormField>
+            )}
             <FormField label="Wholesale Price">
               <input type="number" step="any" min="0" className="input-field" value={form.wholesalePrice} onChange={(e) => update("wholesalePrice", e.target.value)} />
             </FormField>
@@ -425,6 +450,34 @@ export default function ProductFormFields({
                 </FormField>
               )}
             </FormGrid>
+          </FormSection>
+        )}
+
+        {(serialsOn || warrantyOn) && (
+          <FormSection title="Serial, Warranty & Variant" description="Track individual serialized instruments, warranty period, and finish/size variants.">
+            <FormGrid cols={4}>
+              <FormField label="Warranty (Months)">
+                <input type="number" min="0" className="input-field" value={form.warrantyMonths || "0"} onChange={(e) => update("warrantyMonths", e.target.value)} />
+              </FormField>
+              {serialsOn && (
+                <>
+                  <FormField label="Color / Finish">
+                    <input className="input-field" value={form.color || ""} onChange={(e) => update("color", e.target.value)} placeholder="e.g. Sunburst, Natural" />
+                  </FormField>
+                  <FormField label="Size / Scale">
+                    <input className="input-field" value={form.size || ""} onChange={(e) => update("size", e.target.value)} placeholder="e.g. 41 inch, 61-key" />
+                  </FormField>
+                  <FormField label="Variant">
+                    <input className="input-field" value={form.variantLabel || ""} onChange={(e) => update("variantLabel", e.target.value)} placeholder="e.g. Acoustic-Electric" />
+                  </FormField>
+                </>
+              )}
+            </FormGrid>
+            {serialsOn && (
+              <div className="mt-3">
+                <FormCheckbox id={`${checkboxId}-serial`} label="Track by serial number (one SerialUnit per piece)" checked={Boolean(form.trackSerial)} onChange={(v) => update("trackSerial", v)} />
+              </div>
+            )}
           </FormSection>
         )}
 

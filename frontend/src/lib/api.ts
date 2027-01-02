@@ -256,6 +256,22 @@ export const payrollAPI = {
   pay: (data: object) => api.post("/payroll", data),
 };
 
+export const musicAPI = {
+  getSerials: (params?: Record<string, string>) => api.get("/music/serials", { params }),
+  createSerials: (data: object) => api.post("/music/serials", data),
+  updateSerial: (id: string, data: object) => api.patch(`/music/serials/${id}`, data),
+  lookupWarranty: (q: string) => api.get("/music/warranty/lookup", { params: { q } }),
+  getWarrantyClaims: (params?: Record<string, string>) => api.get("/music/warranty/claims", { params }),
+  createWarrantyClaim: (data: object) => api.post("/music/warranty/claims", data),
+  updateWarrantyClaim: (id: string, data: object) => api.patch(`/music/warranty/claims/${id}`, data),
+  getTechnicians: () => api.get("/music/technicians"),
+  getRepairs: (params?: Record<string, string>) => api.get("/music/repairs", { params }),
+  getRepair: (id: string) => api.get(`/music/repairs/${id}`),
+  createRepair: (data: object) => api.post("/music/repairs", data),
+  updateRepair: (id: string, data: object) => api.patch(`/music/repairs/${id}`, data),
+  issueRepairPart: (id: string, data: object) => api.post(`/music/repairs/${id}/parts`, data),
+};
+
 export const accountingAPI = {
   getAccounts: () => api.get("/accounting/accounts"),
   getSummary: () => api.get("/accounting/summary"),

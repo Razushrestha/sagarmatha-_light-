@@ -1,4 +1,4 @@
-const INDUSTRIES = ['hardware', 'paint', 'cafe', 'hotel'];
+const INDUSTRIES = ['hardware', 'paint', 'cafe', 'hotel', 'music'];
 
 const MODULE_KEYS = [
   'partners',
@@ -11,6 +11,9 @@ const MODULE_KEYS = [
   'shifts',
   'rooms',
   'housekeeping',
+  'serials',
+  'repairs',
+  'rentals',
 ];
 
 const DEFAULT_MODULES = {
@@ -25,6 +28,9 @@ const DEFAULT_MODULES = {
     shifts: false,
     rooms: false,
     housekeeping: false,
+    serials: false,
+    repairs: false,
+    rentals: false,
   },
   paint: {
     partners: true,
@@ -37,6 +43,9 @@ const DEFAULT_MODULES = {
     shifts: false,
     rooms: false,
     housekeeping: false,
+    serials: false,
+    repairs: false,
+    rentals: false,
   },
   cafe: {
     partners: false,
@@ -49,6 +58,9 @@ const DEFAULT_MODULES = {
     shifts: true,
     rooms: false,
     housekeeping: false,
+    serials: false,
+    repairs: false,
+    rentals: false,
   },
   hotel: {
     partners: false,
@@ -61,6 +73,24 @@ const DEFAULT_MODULES = {
     shifts: true,
     rooms: true,
     housekeeping: true,
+    serials: false,
+    repairs: false,
+    rentals: false,
+  },
+  music: {
+    partners: false,
+    warranty: true,
+    quotations: true,
+    projects: false,
+    tinting: false,
+    recipes: false,
+    tables: false,
+    shifts: true,
+    rooms: false,
+    housekeeping: false,
+    serials: true,
+    repairs: true,
+    rentals: false,
   },
 };
 
@@ -69,6 +99,7 @@ const PARTNER_LABELS = {
   paint: { singular: 'Painter', plural: 'Painters' },
   cafe: { singular: 'Partner', plural: 'Partners' },
   hotel: { singular: 'Partner', plural: 'Partners' },
+  music: { singular: 'Teacher / Artist', plural: 'Teachers & Artists' },
 };
 
 function normalizeIndustry(value) {
@@ -107,6 +138,16 @@ function modulesFor(industry, stored) {
     modules.quotations = false;
     modules.projects = false;
     modules.tinting = false;
+  }
+  if (normalizeIndustry(industry) === 'music') {
+    modules.serials = true;
+    modules.warranty = true;
+    modules.shifts = true;
+    modules.tinting = false;
+    modules.recipes = false;
+    modules.tables = false;
+    modules.rooms = false;
+    modules.housekeeping = false;
   }
   return modules;
 }

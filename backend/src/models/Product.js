@@ -32,6 +32,15 @@ const productSchema = new mongoose.Schema({
   supplier: { type: mongoose.Schema.Types.ObjectId, ref: 'Supplier' },
   trackSerial: { type: Boolean, default: false },
   warrantyMonths: { type: Number, default: 0 },
+  color: { type: String, trim: true },
+  size: { type: String, trim: true },
+  variantLabel: { type: String, trim: true },
+  isBundle: { type: Boolean, default: false },
+  bundleItems: [{
+    product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
+    productName: { type: String, trim: true },
+    qty: { type: Number, required: true, min: 0.01 },
+  }],
   attrs: { type: mongoose.Schema.Types.Mixed, default: {} },
   isActive: { type: Boolean, default: true },
   priceHistory: [{

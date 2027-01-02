@@ -24,6 +24,7 @@ const { matchingHappyHour, applyHappyHourToItems } = require('../utils/happyHour
 const { registerSaleWithIrd } = require('../services/irdService');
 const { scheduleBillWhatsApp, sendBillWhatsApp } = require('../services/whatsappService');
 const { nextInvoiceNumber } = require('../utils/invoiceNumber');
+const { stripSaleCost, stampBundleItems, validateSalePricingAndDiscounts } = require('../utils/musicGuards');
 
 function saleWasPosted(sale) {
   return ['invoice', 'estimate', 'wholesale'].includes(sale.type) && sale.status === 'completed' && !sale.isHeld;
@@ -244,7 +245,7 @@ exports.getSale = async (req, res) => {
         unit: item.unit || unitLabel(item.product?.unit) || 'Pcs',
       }));
     }
-    res.json({ success: true, data: sale });
+    res.json({ success: true, data: stripSaleCost(sale, req.user) });
   } catch (error) {
     res.status(error.statusCode || 500).json({ success: false, message: error.message });
   }
@@ -287,6 +288,10 @@ exports.createSale = async (req, res) => {
 
     if (Array.isArray(req.body.items) && req.body.items.length) {
       req.body.items = await stampTintedItems(req.body.items);
+      req.body.items = await stampBundleItems(req.body.items);
+      if (hasModule(req.tenant, 'serials')) {
+        await validateSalePricingAndDiscounts(req, req.body);
+      }
       if (hasModule(req.tenant, 'recipes')) {
         await applyHappyHourIfCafe(req, req.body);
         req.body.items = await stampRecipeItems(req.body.items);
@@ -451,6 +456,12 @@ exports.updateSale = async (req, res) => {
   try {
     const sale = await Sale.findOne(scoped(req, { _id: req.params.id }));
     if (!sale) return res.status(404).json({ success: false, message: 'Sale not found.' });
+    if (hasModule(req.tenant, 'serials') && saleWasPosted(sale)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Completed invoices cannot be edited. Issue a credit note or cancel with a reason instead.',
+      });
+    }
     if (['cancelled', 'returned', 'partial_return'].includes(sale.status)) {
       return res.status(400).json({ success: false, message: 'Returned or cancelled sales cannot be edited.' });
     }
@@ -537,6 +548,12 @@ exports.deleteSale = async (req, res) => {
   try {
     const sale = await Sale.findOne(scoped(req, { _id: req.params.id }));
     if (!sale) return res.status(404).json({ success: false, message: 'Sale not found.' });
+    if (hasModule(req.tenant, 'serials') && saleWasPosted(sale)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Completed invoices cannot be deleted. Cancel with a reason or issue a credit note instead.',
+      });
+    }
     if (sale.status === 'cancelled') {
       return res.status(400).json({ success: false, message: 'Sale is already cancelled.' });
     }

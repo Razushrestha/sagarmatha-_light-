@@ -92,6 +92,19 @@ const HOTEL_UNITS = [
   { name: 'Litre', shortName: 'L' },
 ];
 
+/** Music instrument shop units (instruments, packs of strings/picks, cables, kits) */
+const MUSIC_UNITS = [
+  { name: 'Piece', shortName: 'Pcs' },
+  { name: 'Set', shortName: 'Set' },
+  { name: 'Pack', shortName: 'Pkt' },
+  { name: 'Pair', shortName: 'Pair' },
+  { name: 'Kit', shortName: 'Kit' },
+  { name: 'Box', shortName: 'Box' },
+  { name: 'Dozen', shortName: 'Dzn' },
+  { name: 'Metre', shortName: 'm' },
+  { name: 'Roll', shortName: 'Roll' },
+];
+
 /** @deprecated use HARDWARE_UNITS */
 const DEFAULT_UNITS = HARDWARE_UNITS;
 
@@ -100,6 +113,7 @@ const INDUSTRY_UNITS = {
   paint: PAINT_UNITS,
   cafe: CAFE_UNITS,
   hotel: HOTEL_UNITS,
+  music: MUSIC_UNITS,
 };
 
 function unitsForIndustry(industry) {
@@ -312,6 +326,7 @@ module.exports = {
   PAINT_UNITS,
   CAFE_UNITS,
   HOTEL_UNITS,
+  MUSIC_UNITS,
   INDUSTRY_UNITS,
   unitsForIndustry,
   unitAllowedForIndustry,

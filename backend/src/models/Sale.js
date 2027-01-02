@@ -10,6 +10,11 @@ const saleItemSchema = new mongoose.Schema({
   unitPrice: { type: Number, required: true },
   discount: { type: Number, default: 0 },
   discountType: { type: String, enum: ['percent', 'fixed'], default: 'percent' },
+  discountApprovedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  discountApprovalReason: { type: String, trim: true },
+  cancelReason: { type: String, trim: true },
+  cancelledBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  cancelledAt: { type: Date },
   vatRate: { type: Number, default: 13 },
   vatAmount: { type: Number, default: 0 },
   subtotal: { type: Number, required: true },
@@ -33,6 +38,8 @@ const saleItemSchema = new mongoose.Schema({
   }],
   complimentary: { type: Boolean, default: false },
   compReason: { type: String },
+  serialUnits: [{ type: mongoose.Schema.Types.ObjectId, ref: 'SerialUnit' }],
+  serialNumbers: [{ type: String, trim: true }],
 });
 
 const paymentSchema = new mongoose.Schema({
@@ -74,6 +81,11 @@ const saleSchema = new mongoose.Schema({
   subtotal: { type: Number, default: 0 },
   discount: { type: Number, default: 0 },
   discountType: { type: String, enum: ['percent', 'fixed'], default: 'percent' },
+  discountApprovedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  discountApprovalReason: { type: String, trim: true },
+  cancelReason: { type: String, trim: true },
+  cancelledBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  cancelledAt: { type: Date },
   vatAmount: { type: Number, default: 0 },
   serviceChargePercent: { type: Number, default: 0 },
   serviceChargeAmount: { type: Number, default: 0 },

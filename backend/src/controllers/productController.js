@@ -16,6 +16,7 @@ const { createPurchasesFromImport } = require('../utils/importPurchases');
 const Supplier = require('../models/Supplier');
 const { compressProductImage, unlinkQuiet } = require('../utils/imageCompress');
 const { findExistingProduct, addStock } = require('../utils/productName');
+const { stripProductCost } = require('../utils/musicGuards');
 const path = require('path');
 
 const MAX_BULK_IDS = 500;
@@ -55,7 +56,12 @@ exports.getProducts = async (req, res) => {
       : null;
     if (listKey) {
       const cached = await cacheGet(listKey);
-      if (cached) return res.json(cached);
+      if (cached) {
+        return res.json({
+          ...cached,
+          data: Array.isArray(cached.data) ? cached.data.map((p) => stripProductCost(p, req.user)) : cached.data,
+        });
+      }
     }
 
     const findQuery = Product.find(query)
@@ -83,7 +89,10 @@ exports.getProducts = async (req, res) => {
       },
     };
     if (listKey) await cacheSet(listKey, payload, 20);
-    res.json(payload);
+    res.json({
+      ...payload,
+      data: products.map((p) => stripProductCost(p, req.user)),
+    });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -93,14 +102,14 @@ exports.getProduct = async (req, res) => {
   try {
     const key = tenantKey(['products', 'id', String(req.params.id)]);
     const cached = await cacheGet(key);
-    if (cached) return res.json({ success: true, data: cached });
+    if (cached) return res.json({ success: true, data: stripProductCost(cached, req.user) });
 
     const product = await Product.findOne(scoped(req, { _id: req.params.id }))
       .populate('category brand unit purchaseUnit warehouse supplier')
       .lean();
     mustBelongToShop(product, req, 'Product not found.');
     await cacheSet(key, product, 60);
-    res.json({ success: true, data: product });
+    res.json({ success: true, data: stripProductCost(product, req.user) });
   } catch (error) {
     res.status(error.statusCode || 500).json({ success: false, message: error.message });
   }

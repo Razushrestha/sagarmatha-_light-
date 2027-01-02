@@ -9,6 +9,16 @@ import toast from "react-hot-toast";
 
 type StaffRow = { name?: string; invoices?: number; total?: number };
 
+type PaymentTotals = {
+  cash?: number;
+  esewa?: number;
+  khalti?: number;
+  fonepay?: number;
+  card?: number;
+  bank?: number;
+  credit?: number;
+};
+
 type ShiftRow = {
   _id: string;
   status: "open" | "closed";
@@ -18,13 +28,15 @@ type ShiftRow = {
   closingCash?: number;
   expectedCash?: number;
   difference?: number;
+  differenceReason?: string;
   cashSales?: number;
   cashRefunds?: number;
+  paymentTotals?: PaymentTotals;
   notes?: string;
   openedBy?: { name?: string };
   closedBy?: { name?: string };
   staffSales?: StaffRow[];
-  live?: { cashSales?: number; cashRefunds?: number; expectedCash?: number; staffSales?: StaffRow[] };
+  live?: { cashSales?: number; cashRefunds?: number; expectedCash?: number; paymentTotals?: PaymentTotals; staffSales?: StaffRow[] };
 };
 
 export default function ShiftsPage() {
@@ -32,6 +44,7 @@ export default function ShiftsPage() {
   const [history, setHistory] = useState<ShiftRow[]>([]);
   const [float, setFloat] = useState("0");
   const [counted, setCounted] = useState("");
+  const [differenceReason, setDifferenceReason] = useState("");
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -73,10 +86,15 @@ export default function ShiftsPage() {
     }
     setSaving(true);
     try {
-      const res = await shiftAPI.close(current._id, { closingCash: cash, notes });
+      const res = await shiftAPI.close(current._id, {
+        closingCash: cash,
+        differenceReason: differenceReason.trim() || undefined,
+        notes,
+      });
       const diff = Number(res.data.data?.difference) || 0;
       toast.success(diff === 0 ? "Shift closed, cash matches" : `Shift closed. Difference ${formatCurrency(diff)}`);
       setCounted("");
+      setDifferenceReason("");
       setNotes("");
       load();
     } catch (err: unknown) {
@@ -90,6 +108,8 @@ export default function ShiftsPage() {
   const live = current?.live;
   const expected = live?.expectedCash ?? current?.expectedCash ?? (current ? current.openingFloat : 0);
   const staff = live?.staffSales || current?.staffSales || [];
+  const payTotals = live?.paymentTotals || current?.paymentTotals;
+  const liveDiff = counted !== "" && Number.isFinite(Number(counted)) ? Number(counted) - expected : 0;
 
   return (
     <DashboardLayout>
@@ -114,6 +134,32 @@ export default function ShiftsPage() {
               <input className="input-field mt-1" type="number" value={counted} onChange={(e) => setCounted(e.target.value)} />
             </div>
           </div>
+          {payTotals && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 pt-2 border-t border-brand-100">
+              {([
+                ["Cash", payTotals.cash],
+                ["eSewa", payTotals.esewa],
+                ["Khalti", payTotals.khalti],
+                ["Fonepay", payTotals.fonepay],
+                ["Card", payTotals.card],
+                ["Bank", payTotals.bank],
+                ["Credit", payTotals.credit],
+              ] as const).map(([label, val]) => (
+                <div key={label} className="p-2 rounded-lg bg-brand-50/60">
+                  <p className="text-[11px] text-brand-400">{label}</p>
+                  <p className="text-sm font-semibold text-brand-900">{formatCurrency(val || 0)}</p>
+                </div>
+              ))}
+            </div>
+          )}
+          {Math.abs(liveDiff) > 0.009 && (
+            <input
+              className="input-field border-amber-300"
+              placeholder="Reason for cash difference (required if mismatch)"
+              value={differenceReason}
+              onChange={(e) => setDifferenceReason(e.target.value)}
+            />
+          )}
           {staff.length > 0 && (
             <table className="w-full text-sm">
               <thead>

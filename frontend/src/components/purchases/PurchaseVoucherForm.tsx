@@ -7,6 +7,7 @@ import { formatCurrency, cn } from "@/lib/utils";
 import DateInput from "@/components/ui/DateInput";
 import { todayISO, addDaysISO, toLocalISODate } from "@/lib/nepaliDate";
 import ProductQuickCreate from "@/components/inventory/ProductQuickCreate";
+import { useAuth } from "@/context/AuthContext";
 
 export interface PurchaseVoucherItem {
   productId: string;
@@ -17,6 +18,7 @@ export interface PurchaseVoucherItem {
   unitPrice: number;
   discount: number;
   description: string;
+  serialNumbersText?: string;
 }
 
 export interface PurchaseVoucherPayload {
@@ -35,12 +37,14 @@ export interface PurchaseVoucherPayload {
     subtotal: number;
     vatRate: number;
     vatAmount: number;
+    serialNumbers?: string[];
   }>;
   subtotal: number;
   discount: number;
   discountType: string;
   vatAmount: number;
   freightCost: number;
+  customsCost?: number;
   otherCosts: number;
   total: number;
   amountPaid: number;
@@ -132,6 +136,8 @@ export default function PurchaseVoucherForm({
   onCancel,
   onProductCreated,
 }: PurchaseVoucherFormProps) {
+  const { hasModule } = useAuth();
+  const serialsOn = hasModule("serials");
   const isOrder = mode === "order";
   const [supplierId, setSupplierId] = useState(defaultSupplierId);
   const [warehouseId, setWarehouseId] = useState("");
@@ -150,6 +156,8 @@ export default function PurchaseVoucherForm({
   const [includeVat, setIncludeVat] = useState(true);
   const [includeOtherCharges, setIncludeOtherCharges] = useState(false);
   const [otherCharges, setOtherCharges] = useState(0);
+  const [freightCost, setFreightCost] = useState(0);
+  const [customsCost, setCustomsCost] = useState(0);
   const [roundOff, setRoundOff] = useState(0);
 
   const [amountPaid, setAmountPaid] = useState(0);
@@ -282,7 +290,8 @@ export default function PurchaseVoucherForm({
   const taxableAmount = subtotal - invoiceDiscount;
   const vatAmount = includeVat ? taxableAmount * 0.13 : 0;
   const otherCost = includeOtherCharges ? safeNum(otherCharges) : 0;
-  const total = taxableAmount + vatAmount + otherCost + safeNum(roundOff);
+  const landedExtra = (serialsOn ? safeNum(freightCost) + safeNum(customsCost) : 0);
+  const total = taxableAmount + vatAmount + otherCost + landedExtra + safeNum(roundOff);
   const amountDue = Math.max(0, total - safeNum(amountPaid));
 
   const selectedSupplier = suppliers.find((s) => s._id === supplierId);
@@ -316,13 +325,17 @@ export default function PurchaseVoucherForm({
           subtotal: lineSub,
           vatRate: includeVat ? 13 : 0,
           vatAmount: includeVat ? lineTaxable * 0.13 : 0,
+          serialNumbers: item.serialNumbersText
+            ? item.serialNumbersText.split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean)
+            : undefined,
         };
       }),
       subtotal: taxableAmount,
       discount: includeDiscount ? safeNum(discountPercent) : 0,
       discountType: "percent",
       vatAmount,
-      freightCost: 0,
+      freightCost: serialsOn ? safeNum(freightCost) : 0,
+      customsCost: serialsOn ? safeNum(customsCost) : 0,
       otherCosts: otherCost,
       total,
       amountPaid: isOrder ? 0 : safeNum(amountPaid),
@@ -558,10 +571,10 @@ export default function PurchaseVoucherForm({
                       <td className="px-2 py-2">
                         <input
                           type="text"
-                          value={item.description}
-                          onChange={(e) => updateItem(idx, "description", e.target.value)}
+                          value={serialsOn ? (item.serialNumbersText || "") : item.description}
+                          onChange={(e) => updateItem(idx, serialsOn ? "serialNumbersText" : "description", e.target.value)}
                           className={cn(cellInput, "text-xs")}
-                          placeholder="Optional"
+                          placeholder={serialsOn ? "Serials (comma-sep)" : "Optional"}
                         />
                       </td>
                       <td className="px-1 py-2 text-center">
@@ -581,6 +594,34 @@ export default function PurchaseVoucherForm({
       <div className="px-6 py-4 bg-brand-50 border-t border-brand-200 grid grid-cols-1 lg:grid-cols-2 gap-5 lg:gap-6 items-start shrink-0">
         <div className="bg-white border border-brand-200 rounded-xl p-4 space-y-3 h-full">
           <p className="text-xs font-semibold uppercase tracking-wide text-brand-500">Options & Notes</p>
+          {serialsOn && (
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <div>
+                <label className="text-xs font-medium text-brand-600">Freight Cost (NPR)</label>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={freightCost || ""}
+                  onChange={(e) => setFreightCost(Math.max(0, Number(e.target.value) || 0))}
+                  className={cn(cellInput, "mt-1")}
+                  placeholder="0"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-brand-600">Customs / Duties (NPR)</label>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={customsCost || ""}
+                  onChange={(e) => setCustomsCost(Math.max(0, Number(e.target.value) || 0))}
+                  className={cn(cellInput, "mt-1")}
+                  placeholder="0"
+                />
+              </div>
+            </div>
+          )}
           <div className="flex flex-wrap gap-x-5 gap-y-2">
             {[
               { id: "inv-disc", checked: includeDiscount, set: setIncludeDiscount, label: "Invoice Discount" },

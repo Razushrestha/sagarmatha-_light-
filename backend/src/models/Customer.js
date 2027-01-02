@@ -19,7 +19,11 @@ const customerSchema = new mongoose.Schema({
   totalPaid: { type: Number, default: 0 },
   outstanding: { type: Number, default: 0 },
   creditBalance: { type: Number, default: 0 },
-  customerType: { type: String, enum: ['retail', 'wholesale', 'dealer', 'project'], default: 'retail' },
+  customerType: {
+    type: String,
+    enum: ['retail', 'wholesale', 'dealer', 'project', 'walk_in', 'student', 'school', 'band', 'church'],
+    default: 'retail',
+  },
   loyaltyStamps: { type: Number, default: 0, min: 0 },
   loyaltyRewards: { type: Number, default: 0, min: 0 },
   notes: { type: String },

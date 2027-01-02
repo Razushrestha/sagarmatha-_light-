@@ -40,6 +40,8 @@ interface Product {
   brand?: { _id: string; name: string } | string;
   unit?: { name?: string; shortName?: string } | string;
   commissionPercent?: number;
+  trackSerial?: boolean;
+  warrantyMonths?: number;
   attrs?: {
     tinted?: boolean;
     role?: string;
@@ -72,6 +74,7 @@ interface CartItem {
   modifiers?: TicketModifier[];
   complimentary?: boolean;
   compReason?: string;
+  serialNumbersText?: string;
 }
 
 interface Customer { _id: string; name: string; phone: string; address?: string; outstanding?: number; creditBalance?: number; customerType?: string; }
@@ -715,6 +718,9 @@ export default function POSPage() {
           modifiers: item.modifiers,
           complimentary: item.complimentary,
           compReason: item.compReason,
+          serialNumbers: item.serialNumbersText
+            ? item.serialNumbersText.split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean)
+            : undefined,
         };
       }),
       subtotal: recipesOn ? foodAfterDiscount : taxableAmount,
@@ -1377,6 +1383,18 @@ export default function POSPage() {
                           <p className="text-[11px] text-brand-500 mt-0.5">{productBrandName(item.product)}</p>
                         )}
                         <p className="text-xs text-brand-500 mt-0.5">{formatCurrency(item.unitPrice)} each</p>
+                        {item.product.trackSerial && (
+                          <input
+                            type="text"
+                            value={item.serialNumbersText || ""}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setCart((prev) => prev.map((row, i) => i === index ? { ...row, serialNumbersText: val } : row));
+                            }}
+                            placeholder="Scan/enter serial no. (comma-sep)"
+                            className="mt-1.5 w-full max-w-[220px] h-7 px-2 text-xs font-mono border border-brand-200 rounded bg-white focus:outline-none focus:ring-1 focus:ring-brand-900/20"
+                          />
+                        )}
                         {item.discount > 0 && (
                           <p className="text-[11px] text-brand-600 mt-0.5">
                             −{item.discount}% ({formatCurrency(item.unitPrice * item.quantity - lineTotal)})

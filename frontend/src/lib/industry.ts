@@ -1,13 +1,14 @@
-export const INDUSTRIES = ["hardware", "paint", "cafe", "hotel"] as const;
+export const INDUSTRIES = ["hardware", "paint", "cafe", "hotel", "music"] as const;
 export type Industry = (typeof INDUSTRIES)[number];
 
-export const PUBLIC_INDUSTRIES = ["hardware", "paint", "cafe", "hotel"] as const;
+export const PUBLIC_INDUSTRIES = ["hardware", "paint", "cafe", "hotel", "music"] as const;
 
 export const INDUSTRY_LABELS: Record<Industry, string> = {
   hardware: "Electrical / hardware",
   paint: "Paint shop",
   cafe: "Coffee shop",
   hotel: "Hotel",
+  music: "Music instrument shop",
 };
 
 export type ShopModules = {
@@ -21,6 +22,9 @@ export type ShopModules = {
   shifts: boolean;
   rooms: boolean;
   housekeeping: boolean;
+  serials: boolean;
+  repairs: boolean;
+  rentals: boolean;
 };
 
 export type PartnerLabel = { singular: string; plural: string };
@@ -31,18 +35,27 @@ export const DEFAULT_MODULES: Record<Industry, ShopModules> = {
   hardware: {
     partners: true, warranty: true, quotations: true, projects: true,
     tinting: false, recipes: false, tables: false, shifts: false, rooms: false, housekeeping: false,
+    serials: false, repairs: false, rentals: false,
   },
   paint: {
     partners: true, warranty: false, quotations: false, projects: false,
     tinting: true, recipes: false, tables: false, shifts: false, rooms: false, housekeeping: false,
+    serials: false, repairs: false, rentals: false,
   },
   cafe: {
     partners: false, warranty: false, quotations: false, projects: false,
     tinting: false, recipes: true, tables: true, shifts: true, rooms: false, housekeeping: false,
+    serials: false, repairs: false, rentals: false,
   },
   hotel: {
     partners: false, warranty: false, quotations: false, projects: false,
     tinting: false, recipes: true, tables: true, shifts: true, rooms: true, housekeeping: true,
+    serials: false, repairs: false, rentals: false,
+  },
+  music: {
+    partners: false, warranty: true, quotations: true, projects: false,
+    tinting: false, recipes: false, tables: false, shifts: true, rooms: false, housekeeping: false,
+    serials: true, repairs: true, rentals: false,
   },
 };
 
@@ -74,6 +87,16 @@ export function resolvedModules(modules?: Partial<ShopModules> | null, industry?
     next.projects = false;
     next.tinting = false;
   }
+  if (key === "music") {
+    next.serials = true;
+    next.warranty = true;
+    next.shifts = true;
+    next.tinting = false;
+    next.recipes = false;
+    next.tables = false;
+    next.rooms = false;
+    next.housekeeping = false;
+  }
   return next;
 }
 
@@ -88,6 +111,9 @@ const MODULE_PATHS: Record<keyof ShopModules, string[]> = {
   shifts: ["/shifts"],
   rooms: ["/hotel"],
   housekeeping: ["/hotel/housekeeping"],
+  serials: ["/music/serials"],
+  repairs: ["/music/repairs"],
+  rentals: ["/music/rentals"],
 };
 
 export function hasModule(

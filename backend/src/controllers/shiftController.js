@@ -2,6 +2,7 @@ const Shift = require('../models/Shift');
 const Sale = require('../models/Sale');
 const SaleReturn = require('../models/SaleReturn');
 const { scoped } = require('../utils/tenantQuery');
+const { hasModule } = require('../config/industry');
 
 function cashOf(sale) {
   return (sale.payments || [])
@@ -26,6 +27,16 @@ async function summarizeWindow(req, from, to) {
   const cashSales = sales.reduce((s, row) => s + cashOf(row), 0);
   const cashRefunds = returns.reduce((s, row) => s + (Number(row.total) || 0), 0);
 
+  const paymentTotals = { cash: 0, esewa: 0, khalti: 0, fonepay: 0, card: 0, bank: 0, credit: 0 };
+  for (const sale of sales) {
+    for (const p of sale.payments || []) {
+      const m = p.method === 'qr' ? 'fonepay' : p.method;
+      if (Object.prototype.hasOwnProperty.call(paymentTotals, m)) {
+        paymentTotals[m] += Number(p.amount) || 0;
+      }
+    }
+  }
+
   const byStaff = new Map();
   for (const sale of sales) {
     const id = String(sale.createdBy || 'unknown');
@@ -38,6 +49,7 @@ async function summarizeWindow(req, from, to) {
   return {
     cashSales,
     cashRefunds,
+    paymentTotals,
     staffSales: [...byStaff.values()],
   };
 }
@@ -103,13 +115,21 @@ exports.close = async (req, res) => {
     }
     const summary = await summarizeWindow(req, shift.openedAt, new Date());
     const expectedCash = shift.openingFloat + summary.cashSales - summary.cashRefunds;
+    const difference = closingCash - expectedCash;
+    const differenceReason = String(req.body.differenceReason || '').trim();
+    if (hasModule(req.tenant, 'serials') && Math.abs(difference) > 0.009 && !differenceReason) {
+      return res.status(400).json({ success: false, message: 'Provide a reason for the cash difference.' });
+    }
     shift.closedBy = req.user._id;
     shift.closedAt = new Date();
+    shift.lockedAt = shift.closedAt;
     shift.closingCash = closingCash;
     shift.expectedCash = expectedCash;
-    shift.difference = closingCash - expectedCash;
+    shift.difference = difference;
+    shift.differenceReason = differenceReason || undefined;
     shift.cashSales = summary.cashSales;
     shift.cashRefunds = summary.cashRefunds;
+    shift.paymentTotals = summary.paymentTotals;
     shift.staffSales = summary.staffSales;
     shift.notes = req.body.notes || shift.notes;
     shift.status = 'closed';

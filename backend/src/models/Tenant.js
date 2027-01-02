@@ -19,7 +19,7 @@ const tenantSchema = new mongoose.Schema({
   plan: { type: String, enum: ['starter', 'business', 'enterprise'], default: 'business' },
   industry: {
     type: String,
-    enum: ['hardware', 'paint', 'cafe', 'hotel'],
+    enum: ['hardware', 'paint', 'cafe', 'hotel', 'music'],
     default: 'hardware',
   },
   modules: {
@@ -33,6 +33,9 @@ const tenantSchema = new mongoose.Schema({
     shifts: { type: Boolean },
     rooms: { type: Boolean },
     housekeeping: { type: Boolean },
+    serials: { type: Boolean },
+    repairs: { type: Boolean },
+    rentals: { type: Boolean },
   },
   owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   storageGb: { type: Number, enum: [10, 30, 50, 100], default: 10 },

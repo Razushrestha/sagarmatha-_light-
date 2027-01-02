@@ -11,6 +11,12 @@ const { resolveWarehouseId } = require('../utils/warehouse');
 const CustomerPayment = require('../models/CustomerPayment');
 const { applyAllocationsToSale, applyRefundToSale, reverseReturnItemsOnSale, reverseRefundOnSale } = require('../utils/saleReturn');
 const { recordStoreCredit, reconcileCustomerOutstanding } = require('../utils/salePayments');
+const {
+  allocateLandedCosts,
+  createSerialUnitsForPurchase,
+  lockSerialUnitsForSale,
+  releaseSerialUnitsForSale,
+} = require('../utils/musicGuards');
 
 function productRef(value) {
   if (!value) return null;
@@ -85,6 +91,8 @@ const processSale = async (sale, userId, req) =>
       }
     }
 
+    await lockSerialUnitsForSale(sale, session);
+
     const customerId = sale.customer?._id || sale.customer;
     if (customerId) {
       const customer = await sessionQuery(Customer.findById(customerId), session);
@@ -106,8 +114,11 @@ const processPurchase = async (purchase, userId, req) =>
   withOptionalTransaction(async (session) => {
     const warehouseId = await resolveWarehouseId(purchase.warehouse);
     purchase.warehouse = warehouseId;
+    const landedCosts = allocateLandedCosts(purchase);
 
-    for (const item of purchase.items) {
+    for (let idx = 0; idx < purchase.items.length; idx += 1) {
+      const item = purchase.items[idx];
+      const effectiveCost = landedCosts[idx] ?? item.unitPrice;
       await changeStock({
         productId: item.product,
         productName: item.productName,
@@ -119,14 +130,16 @@ const processPurchase = async (purchase, userId, req) =>
         referenceId: purchase._id,
         userId,
         extraUpdate: {
-          $set: { purchasePrice: item.unitPrice },
-          $push: { priceHistory: { price: item.unitPrice, type: 'purchase', date: new Date() } },
+          $set: { purchasePrice: effectiveCost },
+          $push: { priceHistory: { price: effectiveCost, type: 'purchase', date: new Date() } },
         },
-        lotCost: item.unitPrice,
+        lotCost: effectiveCost,
         batchNo: item.batchNo || purchase.invoiceNumber,
         expiry: item.expiry,
       });
     }
+
+    await createSerialUnitsForPurchase(purchase, warehouseId, session);
 
     const supplier = await sessionQuery(Supplier.findById(purchase.supplier), session);
     if (supplier) {
@@ -200,6 +213,8 @@ const reverseSale = async (sale, userId, req) =>
         userId,
       });
     }
+
+    await releaseSerialUnitsForSale(sale, session);
 
     const customerId = sale.customer?._id || sale.customer;
     if (customerId) {

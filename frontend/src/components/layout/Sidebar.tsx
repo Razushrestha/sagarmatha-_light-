@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, ShoppingCart, Package, Truck, Users,
   Calculator, BarChart3, TrendingUp, Shield, UserCog, FolderKanban,
-  Bell, Settings, FileSearch, FileText, Receipt, ChevronLeft, ChevronRight, Zap, Palette, Coffee, Clock, LayoutGrid, Percent, Layers, BedDouble, Sparkles, Moon, Download,
+  Bell, Settings, FileSearch, FileText, Receipt, ChevronLeft, ChevronRight, Zap, Palette, Coffee, Clock, LayoutGrid, Percent, Layers, BedDouble, Sparkles, Moon, Download, Barcode, Wrench,
 } from "lucide-react";
 import { usePwa } from "@/components/pwa/PwaProvider";
 import { PRODUCT, shopMonogram } from "@/lib/company";
@@ -60,6 +60,8 @@ const navigation = [
   { name: "Hotel report", href: "/hotel/report", icon: BarChart3, permissions: ["reports:view", "hotel:desk"], module: "rooms" },
   { name: "Night audit", href: "/hotel/audit", icon: Moon, permission: "hotel:desk", module: "rooms" },
   { name: "Warranty", href: "/warranty", icon: Shield, permission: "product:read", module: "warranty" },
+  { name: "Serial Units", href: "/music/serials", icon: Barcode, permissions: ["product:read", "serial:manage", "pos:access"], module: "serials" },
+  { name: "Repair Jobs", href: "/music/repairs", icon: Wrench, permissions: ["repair:read", "repair:create", "repair:update"], module: "repairs" },
   { name: "Partners", href: "/electricians", icon: Zap, permission: "customer:read", module: "partners", partnerItem: true },
   { name: "Employees", href: "/employees", icon: UserCog, permission: "users:manage" },
   { name: "Projects", href: "/projects", icon: FolderKanban, permission: "reports:view", module: "projects" },

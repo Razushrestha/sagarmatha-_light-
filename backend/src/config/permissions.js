@@ -29,6 +29,16 @@ const PERMISSIONS = {
   'reports:view': 'View reports',
   'reports:export': 'Export reports',
   'profit:view': 'View profit margins',
+  'cost:view': 'View product cost prices',
+  'return:request': 'Request sales returns',
+  'return:approve': 'Approve sales returns',
+  'serial:manage': 'Manage serial numbers & warranty',
+  'repair:read': 'View repair jobs',
+  'repair:create': 'Create repair job cards',
+  'repair:update': 'Update assigned repair jobs',
+  'repair:assign': 'Assign repair technicians',
+  'repair:parts': 'Issue repair parts from stock',
+  'shift:operate': 'Operate cash shift / day close',
   // Admin
   'users:manage': 'Manage users',
   'settings:manage': 'Manage settings',
@@ -97,6 +107,12 @@ const PERMISSION_GROUPS = [
     module: 'rooms',
     permissions: ['hotel:desk', 'hotel:housekeeping'],
   },
+  {
+    key: 'music_service',
+    label: 'Serials, Warranty & Repairs',
+    module: 'repairs',
+    permissions: ['serial:manage', 'repair:read', 'repair:create', 'repair:update', 'repair:assign', 'repair:parts'],
+  },
 ];
 
 const DEFAULT_ROLES = {
@@ -121,8 +137,15 @@ const DEFAULT_ROLES = {
   sales_staff: {
     name: 'Seller / Sales Staff',
     description: 'POS billing, sales invoices, customers, and product lookup',
-    permissions: ['pos:access', 'invoice:create', 'invoice:read', 'discount:5', 'customer:create', 'customer:read', 'product:read'],
+    permissions: ['pos:access', 'invoice:create', 'invoice:read', 'discount:5', 'customer:create', 'customer:read', 'product:read', 'return:request', 'shift:operate'],
     landingPage: '/pos',
+  },
+  technician: {
+    name: 'Technician',
+    description: 'Assigned instrument repair jobs, diagnostics, and parts issued from stock',
+    module: 'repairs',
+    permissions: ['repair:read', 'repair:update', 'repair:parts', 'product:read'],
+    landingPage: '/music/repairs',
   },
   accountant: {
     name: 'Accountant',

@@ -324,6 +324,11 @@ export default function CustomersPage() {
               <SelectField value={form.customerType} onChange={(v) => setForm({ ...form, customerType: v })}
                 options={[
                   { value: "retail", label: "Retail" },
+                  { value: "walk_in", label: "Walk-in" },
+                  { value: "student", label: "Student" },
+                  { value: "school", label: "School / Institute" },
+                  { value: "band", label: "Band / Artist" },
+                  { value: "church", label: "Church / Organization" },
                   { value: "wholesale", label: "Wholesale" },
                   { value: "dealer", label: "Dealer" },
                   { value: "project", label: "Project" },

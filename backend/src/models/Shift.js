@@ -12,6 +12,17 @@ const shiftSchema = new mongoose.Schema({
   difference: { type: Number },
   cashSales: { type: Number, default: 0 },
   cashRefunds: { type: Number, default: 0 },
+  paymentTotals: {
+    cash: { type: Number, default: 0 },
+    esewa: { type: Number, default: 0 },
+    khalti: { type: Number, default: 0 },
+    fonepay: { type: Number, default: 0 },
+    card: { type: Number, default: 0 },
+    bank: { type: Number, default: 0 },
+    credit: { type: Number, default: 0 },
+  },
+  differenceReason: { type: String, trim: true },
+  lockedAt: { type: Date },
   staffSales: [{
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     name: { type: String },
