@@ -12,7 +12,7 @@ import { FormField, SelectField, SearchableSelect } from "@/components/ui/FormFi
 import { FormGrid, FormActions } from "@/components/ui/FormLayout";
 import { supplierAPI, productAPI, miscAPI, accountingAPI } from "@/lib/api";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
-import { ArrowLeft, ShoppingCart, RotateCcw, Building2, Printer, Banknote, Plus, Truck, Pencil, Trash2, Upload, FileSpreadsheet } from "lucide-react";
+import { ArrowLeft, ShoppingCart, RotateCcw, Building2, Printer, Banknote, Plus, Truck, Pencil, Trash2, Upload, FileSpreadsheet, BookOpen } from "lucide-react";
 import toast from "react-hot-toast";
 import { compareSupplierLedgerLines, payableNet } from "@/lib/supplierLedger";
 import {
@@ -122,7 +122,7 @@ interface PurchaseReturn {
   };
 }
 
-type Tab = "purchase" | "history" | "payments" | "return" | "returns";
+type Tab = "purchase" | "history" | "payments" | "ledger" | "return" | "returns";
 
 type LedgerLine = StatementLine & { kind: "purchase" | "payment" | "return"; paymentId?: string };
 
@@ -426,7 +426,7 @@ export default function SupplierDetailPage() {
       setEditingPayment(null);
       setPayingPurchaseId("");
       loadData();
-      setTab("payments");
+      if (tab !== "ledger") setTab("payments");
     } catch (err: unknown) {
       const error = err as { response?: { data?: { message?: string } } };
       toast.error(error.response?.data?.message || "Failed to record payment");
@@ -630,6 +630,7 @@ export default function SupplierDetailPage() {
   const tabs: { id: Tab; label: string; icon: typeof ShoppingCart }[] = [
     { id: "history", label: "Purchase List", icon: Truck },
     { id: "payments", label: "Payment to Suppliers", icon: Banknote },
+    { id: "ledger", label: "Supplier Ledger", icon: BookOpen },
     { id: "purchase", label: "New Purchase", icon: ShoppingCart },
     { id: "return", label: "Goods Return", icon: RotateCcw },
     { id: "returns", label: "Return History", icon: Building2 },
@@ -769,9 +770,8 @@ export default function SupplierDetailPage() {
       )}
 
       {tab === "history" && (
-        <div className="space-y-6">
-          <div className="card overflow-hidden">
-            <div className="overflow-x-auto">
+        <div className="card overflow-hidden">
+          <div className="overflow-x-auto">
             <table className="w-full">
               <thead>
                 <tr>
@@ -874,56 +874,57 @@ export default function SupplierDetailPage() {
                 );})}
               </tbody>
             </table>
-            </div>
           </div>
+        </div>
+      )}
 
-          <div className="card overflow-hidden">
-            <div className="px-5 py-3 border-b border-brand-100 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-brand-900">Supplier Ledger</h3>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => { setEditingPayment(null); setPayingPurchaseId(""); setShowPayModal(true); }}
-                  className="btn-primary text-xs py-1.5 px-3 inline-flex items-center gap-1.5"
-                >
-                  <Banknote className="w-3.5 h-3.5" /> Pay Supplier
-                </button>
-                <button
-                  type="button"
-                  onClick={printFullLedger}
-                  disabled={paymentLedgerRows.length === 0}
-                  className="btn-secondary text-xs py-1.5 px-3 inline-flex items-center gap-1.5"
-                >
-                  <Printer className="w-3.5 h-3.5" /> Print statement
-                </button>
-              </div>
+      {tab === "ledger" && (
+        <div className="card overflow-hidden">
+          <div className="px-5 py-3 border-b border-brand-100 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-brand-900">Supplier Ledger</h3>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => { setEditingPayment(null); setPayingPurchaseId(""); setShowPayModal(true); }}
+                className="btn-primary text-xs py-1.5 px-3 inline-flex items-center gap-1.5"
+              >
+                <Banknote className="w-3.5 h-3.5" /> Pay Supplier
+              </button>
+              <button
+                type="button"
+                onClick={printFullLedger}
+                disabled={paymentLedgerRows.length === 0}
+                className="btn-secondary text-xs py-1.5 px-3 inline-flex items-center gap-1.5"
+              >
+                <Printer className="w-3.5 h-3.5" /> Print statement
+              </button>
             </div>
-            <AccountLedgerTable
-              book="payable"
-              companyName={companyInfo.name || COMPANY.name}
-              partyName={supplier.name}
-              accountGroup="Sundry Creditors"
-              lines={paymentLedgerRows}
-              opening={(supplier.outstanding || 0) - payableNet(paymentLedgerRows)}
-              closing={supplier.outstanding || payableNet(paymentLedgerRows)}
-              emptyText="No ledger entries yet"
-              rowActions={(line) => {
-                if (line.kind !== "payment" || !line.paymentId) return null;
-                const payment = payments.find((p) => p._id === line.paymentId);
-                if (!payment) return null;
-                return (
-                  <div className="inline-flex items-center justify-end gap-1">
-                    <button type="button" onClick={() => openEditPayment(payment._id)} className="p-1.5 rounded hover:bg-brand-100 text-brand-600" title="Edit">
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                    <button type="button" onClick={() => handleDeletePayment(payment)} className="p-1.5 rounded hover:bg-red-50 text-red-500" title="Delete">
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                );
-              }}
-            />
           </div>
+          <AccountLedgerTable
+            book="payable"
+            companyName={companyInfo.name || COMPANY.name}
+            partyName={supplier.name}
+            accountGroup="Sundry Creditors"
+            lines={paymentLedgerRows}
+            opening={(supplier.outstanding || 0) - payableNet(paymentLedgerRows)}
+            closing={supplier.outstanding || payableNet(paymentLedgerRows)}
+            emptyText="No ledger entries yet"
+            rowActions={(line) => {
+              if (line.kind !== "payment" || !line.paymentId) return null;
+              const payment = payments.find((p) => p._id === line.paymentId);
+              if (!payment) return null;
+              return (
+                <div className="inline-flex items-center justify-end gap-1">
+                  <button type="button" onClick={() => openEditPayment(payment._id)} className="p-1.5 rounded hover:bg-brand-100 text-brand-600" title="Edit">
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                  <button type="button" onClick={() => handleDeletePayment(payment)} className="p-1.5 rounded hover:bg-red-50 text-red-500" title="Delete">
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              );
+            }}
+          />
         </div>
       )}
 
