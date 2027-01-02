@@ -270,6 +270,7 @@ export const musicAPI = {
   createRepair: (data: object) => api.post("/music/repairs", data),
   updateRepair: (id: string, data: object) => api.patch(`/music/repairs/${id}`, data),
   issueRepairPart: (id: string, data: object) => api.post(`/music/repairs/${id}/parts`, data),
+  billRepair: (id: string, data?: object) => api.post(`/music/repairs/${id}/bill`, data || {}),
 };
 
 export const accountingAPI = {

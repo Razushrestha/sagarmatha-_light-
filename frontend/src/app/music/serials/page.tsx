@@ -4,10 +4,24 @@ import { useCallback, useEffect, useState } from "react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import PageHeader from "@/components/ui/PageHeader";
 import Modal from "@/components/ui/Modal";
-import { musicAPI, productAPI, miscAPI } from "@/lib/api";
+import { musicAPI, productAPI, miscAPI, supplierAPI } from "@/lib/api";
 import { formatDate } from "@/lib/utils";
 import { Barcode, Plus, Search, ShieldCheck, ShieldAlert } from "lucide-react";
 import toast from "react-hot-toast";
+
+interface WarrantyClaimRow {
+  _id: string;
+  claimNumber: string;
+  status: string;
+  issueDescription: string;
+  serialUnit?: { _id: string; serialNumber: string; status: string };
+  product?: { name: string; sku?: string };
+  customer?: { name: string; phone?: string };
+  supplier?: { name: string; phone?: string };
+  createdAt: string;
+}
+
+const CLAIM_STATUSES = ["opened", "sent_to_supplier", "approved", "replaced", "repaired", "rejected", "closed"];
 
 interface SerialUnitRow {
   _id: string;
@@ -38,7 +52,10 @@ const STATUS_OPTIONS = [
 const MANUAL_STATUSES = ["available", "display", "demo", "reserved", "in_repair", "damaged", "returned"];
 
 export default function MusicSerialsPage() {
+  const [tab, setTab] = useState<"serials" | "claims">("serials");
   const [serials, setSerials] = useState<SerialUnitRow[]>([]);
+  const [claims, setClaims] = useState<WarrantyClaimRow[]>([]);
+  const [suppliers, setSuppliers] = useState<Array<{ _id: string; name: string }>>([]);
   const [products, setProducts] = useState<Array<{ _id: string; name: string; sku?: string }>>([]);
   const [warehouses, setWarehouses] = useState<Array<{ _id: string; name: string }>>([]);
   const [loading, setLoading] = useState(true);
@@ -46,6 +63,8 @@ export default function MusicSerialsPage() {
   const [statusFilter, setStatusFilter] = useState("");
 
   const [showAdd, setShowAdd] = useState(false);
+  const [showNewClaim, setShowNewClaim] = useState(false);
+  const [claimForm, setClaimForm] = useState({ serialUnit: "", supplier: "", issueDescription: "", notes: "" });
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
     product: "",
@@ -85,7 +104,55 @@ export default function MusicSerialsPage() {
   useEffect(() => {
     productAPI.getAll({ limit: "500" }).then((r) => setProducts(r.data.data || [])).catch(() => {});
     miscAPI.getWarehouses().then((r) => setWarehouses(r.data.data || [])).catch(() => {});
+    supplierAPI.getAll({ limit: "200" }).then((r) => setSuppliers(r.data.data || [])).catch(() => {});
   }, []);
+
+  const loadClaims = useCallback(async () => {
+    try {
+      const res = await musicAPI.getWarrantyClaims();
+      setClaims(res.data.data || []);
+    } catch {
+      toast.error("Failed to load warranty claims");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (tab === "claims") loadClaims();
+  }, [tab, loadClaims]);
+
+  const handleCreateClaim = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!claimForm.serialUnit || !claimForm.issueDescription.trim()) {
+      return toast.error("Select a serial unit and describe the issue");
+    }
+    setSaving(true);
+    try {
+      await musicAPI.createWarrantyClaim({
+        serialUnit: claimForm.serialUnit,
+        supplier: claimForm.supplier || undefined,
+        issueDescription: claimForm.issueDescription,
+        notes: claimForm.notes,
+      });
+      toast.success("Warranty claim created");
+      setShowNewClaim(false);
+      setClaimForm({ serialUnit: "", supplier: "", issueDescription: "", notes: "" });
+      loadClaims();
+    } catch (err: unknown) {
+      toast.error((err as { response?: { data?: { message?: string } } })?.response?.data?.message || "Failed to create claim");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleClaimStatus = async (id: string, status: string) => {
+    try {
+      await musicAPI.updateWarrantyClaim(id, { status });
+      toast.success("Claim status updated");
+      loadClaims();
+    } catch {
+      toast.error("Failed to update claim");
+    }
+  };
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -145,11 +212,33 @@ export default function MusicSerialsPage() {
       <PageHeader
         title="Serial Units & Warranty"
         action={
-          <button type="button" onClick={() => setShowAdd(true)} className="btn-primary flex items-center gap-2">
-            <Plus className="w-4 h-4" /> Register Serials
-          </button>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => setShowNewClaim(true)} className="btn-secondary flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4" /> New Warranty Claim
+            </button>
+            <button type="button" onClick={() => setShowAdd(true)} className="btn-primary flex items-center gap-2">
+              <Plus className="w-4 h-4" /> Register Serials
+            </button>
+          </div>
         }
       />
+
+      <div className="flex gap-2 mb-5">
+        <button
+          type="button"
+          onClick={() => setTab("serials")}
+          className={`px-4 py-2 text-sm font-medium rounded-lg ${tab === "serials" ? "bg-brand-900 text-white" : "bg-white text-brand-600 border border-brand-200"}`}
+        >
+          Serial Units
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab("claims")}
+          className={`px-4 py-2 text-sm font-medium rounded-lg ${tab === "claims" ? "bg-brand-900 text-white" : "bg-white text-brand-600 border border-brand-200"}`}
+        >
+          Supplier Warranty Claims
+        </button>
+      </div>
 
       <div className="card p-4 mb-6">
         <form onSubmit={handleWarrantyLookup} className="flex flex-wrap items-center gap-2">
@@ -199,6 +288,49 @@ export default function MusicSerialsPage() {
         )}
       </div>
 
+      {tab === "claims" ? (
+        <div className="card overflow-x-auto">
+          <table className="w-full">
+            <thead>
+              <tr>
+                <th className="table-header">Claim #</th>
+                <th className="table-header">Serial / Product</th>
+                <th className="table-header">Supplier</th>
+                <th className="table-header">Issue</th>
+                <th className="table-header">Status</th>
+                <th className="table-header">Opened</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-brand-50">
+              {claims.length === 0 ? (
+                <tr><td colSpan={6} className="table-cell text-center py-12 text-gray-400">No warranty claims yet</td></tr>
+              ) : claims.map((c) => (
+                <tr key={c._id} className="hover:bg-brand-50/50">
+                  <td className="table-cell font-mono font-semibold text-brand-800">{c.claimNumber}</td>
+                  <td className="table-cell">
+                    <div className="font-mono text-xs font-semibold">{c.serialUnit?.serialNumber}</div>
+                    <div className="text-xs text-gray-500">{c.product?.name}</div>
+                  </td>
+                  <td className="table-cell text-gray-600">{c.supplier?.name || "—"}</td>
+                  <td className="table-cell text-xs text-gray-600 max-w-[260px] truncate">{c.issueDescription}</td>
+                  <td className="table-cell">
+                    <select
+                      value={c.status}
+                      onChange={(e) => handleClaimStatus(c._id, e.target.value)}
+                      className="input-field py-1 text-xs w-36 capitalize"
+                    >
+                      {CLAIM_STATUSES.map((s) => (
+                        <option key={s} value={s}>{s.replace(/_/g, " ")}</option>
+                      ))}
+                    </select>
+                  </td>
+                  <td className="table-cell text-gray-500">{formatDate(c.createdAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
       <div className="card">
         <div className="p-4 border-b border-brand-50 flex flex-wrap items-center gap-3">
           <div className="relative flex-1 max-w-sm">
@@ -284,6 +416,61 @@ export default function MusicSerialsPage() {
           </table>
         </div>
       </div>
+      )}
+
+      <Modal open={showNewClaim} onClose={() => setShowNewClaim(false)} title="Open Supplier Warranty Claim">
+        <form onSubmit={handleCreateClaim} className="space-y-4">
+          <div>
+            <label className="label">Serial Unit *</label>
+            <select
+              className="input-field"
+              value={claimForm.serialUnit}
+              onChange={(e) => setClaimForm({ ...claimForm, serialUnit: e.target.value })}
+              required
+            >
+              <option value="">Select serial number...</option>
+              {serials.map((u) => (
+                <option key={u._id} value={u._id}>{u.serialNumber} — {u.product?.name}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="label">Supplier</label>
+            <select
+              className="input-field"
+              value={claimForm.supplier}
+              onChange={(e) => setClaimForm({ ...claimForm, supplier: e.target.value })}
+            >
+              <option value="">Select supplier...</option>
+              {suppliers.map((s) => (
+                <option key={s._id} value={s._id}>{s.name}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="label">Issue Description *</label>
+            <textarea
+              rows={3}
+              className="input-field"
+              value={claimForm.issueDescription}
+              onChange={(e) => setClaimForm({ ...claimForm, issueDescription: e.target.value })}
+              required
+            />
+          </div>
+          <div>
+            <label className="label">Notes</label>
+            <input
+              className="input-field"
+              value={claimForm.notes}
+              onChange={(e) => setClaimForm({ ...claimForm, notes: e.target.value })}
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setShowNewClaim(false)} className="btn-secondary">Cancel</button>
+            <button type="submit" disabled={saving} className="btn-primary">{saving ? "Saving..." : "Create Claim"}</button>
+          </div>
+        </form>
+      </Modal>
 
       <Modal open={showAdd} onClose={() => setShowAdd(false)} title="Register Serial Numbers">
         <form onSubmit={handleRegister} className="space-y-4">

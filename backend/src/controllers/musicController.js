@@ -10,6 +10,8 @@ const { withOptionalTransaction, sessionOpts } = require('../utils/mongoTransact
 const { changeStock } = require('../utils/stock');
 const { resolveWarehouseId } = require('../utils/warehouse');
 const { canViewCost } = require('../utils/musicGuards');
+const { nextInvoiceNumber } = require('../utils/invoiceNumber');
+const { postSaleJournal } = require('../services/journalService');
 
 function sanitizeSerial(doc, user) {
   if (!doc || canViewCost(user)) return doc;
@@ -623,6 +625,131 @@ exports.issueRepairPart = async (req, res) => {
     });
 
     res.json({ success: true, data: sanitizeRepair(updatedJob.toObject(), req.user) });
+  } catch (error) {
+    res.status(error.statusCode || 500).json({ success: false, message: error.message });
+  }
+};
+
+exports.billRepairJob = async (req, res) => {
+  try {
+    const paymentMethod = req.body.paymentMethod || 'cash';
+    const result = await withOptionalTransaction(async (session) => {
+      const job = await RepairJob.findOne(scoped(req, { _id: req.params.id })).session(session || null);
+      mustBelongToShop(job, req, 'Repair job not found.');
+
+      if (job.sale) {
+        const err = new Error('This repair job has already been billed.');
+        err.statusCode = 400;
+        throw err;
+      }
+      if (job.status === 'cancelled') {
+        const err = new Error('Cancelled repair jobs cannot be billed.');
+        err.statusCode = 400;
+        throw err;
+      }
+
+      const items = [];
+      for (const part of job.parts || []) {
+        items.push({
+          product: part.product,
+          productName: part.productName,
+          sku: part.sku,
+          quantity: part.quantity,
+          unit: 'Pcs',
+          unitPrice: part.unitPrice,
+          discount: 0,
+          vatRate: 0,
+          vatAmount: 0,
+          subtotal: part.subtotal,
+          costPrice: part.unitCost || 0,
+        });
+      }
+      if (Number(job.labourCharge) > 0) {
+        items.push({
+          productName: `Repair Labour (${job.jobNumber} — ${job.instrumentName})`,
+          quantity: 1,
+          unit: 'Job',
+          unitPrice: Number(job.labourCharge),
+          discount: 0,
+          vatRate: 0,
+          vatAmount: 0,
+          subtotal: Number(job.labourCharge),
+          costPrice: 0,
+        });
+      }
+      if (!items.length) {
+        const err = new Error('Add parts or labour charge before billing this repair job.');
+        err.statusCode = 400;
+        throw err;
+      }
+
+      const total = items.reduce((s, i) => s + (Number(i.subtotal) || 0), 0);
+      const isCredit = paymentMethod === 'credit';
+      if (isCredit && !job.customer) {
+        const err = new Error('Link a customer before billing on credit.');
+        err.statusCode = 400;
+        throw err;
+      }
+
+      const invoiceNumber = await nextInvoiceNumber('INV');
+      const [sale] = await Sale.create([{
+        invoiceNumber,
+        type: 'invoice',
+        status: 'completed',
+        customer: job.customer || undefined,
+        customerName: job.customerName,
+        customerPhone: job.customerPhone,
+        items,
+        subtotal: total,
+        discount: 0,
+        vatAmount: 0,
+        total,
+        amountPaid: isCredit ? 0 : total,
+        amountDue: isCredit ? total : 0,
+        payments: [{ method: paymentMethod, amount: total }],
+        isVatBill: false,
+        notes: `Repair Job ${job.jobNumber} (${job.instrumentName})`,
+        warehouse: job.warehouse,
+        createdBy: req.user._id,
+      }], sessionOpts(session));
+
+      await postSaleJournal(sale, req.user._id, session);
+
+      job.sale = sale._id;
+      job.status = 'delivered';
+      job.deliveredAt = new Date();
+      job.statusHistory.push({
+        status: 'delivered',
+        note: `Billed as ${invoiceNumber}`,
+        by: req.user._id,
+      });
+      await job.save(sessionOpts(session));
+
+      if (job.serialUnit) {
+        const su = await SerialUnit.findById(job.serialUnit).session(session || null);
+        if (su && su.status === 'in_repair') {
+          su.status = su.sale ? 'sold' : 'available';
+          su.currentRepairJob = undefined;
+          await su.save(sessionOpts(session));
+        }
+      }
+
+      await createAuditLog(req.user._id, 'create', 'sale', sale._id, null, {
+        invoiceNumber,
+        repairJob: job.jobNumber,
+        total,
+      }, req);
+
+      return { job, sale };
+    });
+
+    res.status(201).json({
+      success: true,
+      data: {
+        job: sanitizeRepair(result.job.toObject(), req.user),
+        sale: result.sale,
+      },
+    });
   } catch (error) {
     res.status(error.statusCode || 500).json({ success: false, message: error.message });
   }

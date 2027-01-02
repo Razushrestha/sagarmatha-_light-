@@ -23,5 +23,6 @@ router.get('/repairs/:id', requireModule('repairs'), authorize('repair:read', 'r
 router.post('/repairs', requireModule('repairs'), authorize('repair:create', 'pos:access', 'invoice:create'), musicController.createRepairJob);
 router.patch('/repairs/:id', requireModule('repairs'), authorize('repair:update', 'repair:assign'), musicController.updateRepairJob);
 router.post('/repairs/:id/parts', requireModule('repairs'), authorize('repair:parts', 'repair:update'), musicController.issueRepairPart);
+router.post('/repairs/:id/bill', requireModule('repairs'), authorize('invoice:create', 'pos:access', 'repair:assign'), musicController.billRepairJob);
 
 module.exports = router;

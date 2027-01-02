@@ -6,8 +6,58 @@ import PageHeader from "@/components/ui/PageHeader";
 import Modal from "@/components/ui/Modal";
 import { musicAPI, productAPI } from "@/lib/api";
 import { formatCurrency, formatDate } from "@/lib/utils";
-import { Plus, Search, Wrench, PackagePlus } from "lucide-react";
+import { Plus, Search, Wrench, PackagePlus, Printer, Receipt } from "lucide-react";
 import toast from "react-hot-toast";
+
+function escapeHtml(value: string) {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function printRepairJobCard(job: RepairJobRow) {
+  const frame = document.createElement("iframe");
+  frame.setAttribute("style", "position:fixed;left:0;top:0;width:210mm;height:297mm;border:0;opacity:0;pointer-events:none;");
+  document.body.appendChild(frame);
+  const doc = frame.contentDocument;
+  if (!doc) return;
+  const partsRows = (job.parts || []).map((p) => `<tr><td>${escapeHtml(p.productName)}</td><td style="text-align:center">${p.quantity}</td><td style="text-align:right">${Number(p.subtotal || 0).toFixed(2)}</td></tr>`).join("");
+  doc.open();
+  doc.write(`<!DOCTYPE html><html><head><meta charset="utf-8" /><title>${escapeHtml(job.jobNumber)}</title>
+    <style>
+      @page { size: A4 portrait; margin: 12mm; }
+      body { font-family: Arial, sans-serif; font-size: 11pt; color: #111; }
+      h1 { margin: 0 0 4px; font-size: 16pt; }
+      .meta { display: flex; justify-content: space-between; margin: 10px 0; padding: 8px; border: 1px solid #ccc; }
+      table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+      th, td { border: 1px solid #ccc; padding: 6px; text-align: left; }
+      th { background: #f5f5f5; }
+      .sig { margin-top: 36px; display: flex; justify-content: space-between; }
+    </style></head><body>
+    <h1>Repair Job Card — ${escapeHtml(job.jobNumber)}</h1>
+    <div class="meta">
+      <div><strong>Customer:</strong> ${escapeHtml(job.customerName)}<br/><strong>Phone:</strong> ${escapeHtml(job.customerPhone || "—")}</div>
+      <div><strong>Date:</strong> ${escapeHtml(formatDate(job.createdAt))}<br/><strong>Status:</strong> ${escapeHtml(job.status.replace("_", " ").toUpperCase())}</div>
+    </div>
+    <p><strong>Instrument:</strong> ${escapeHtml(job.instrumentName)} ${job.brand ? `(${escapeHtml(job.brand)})` : ""} ${job.serialText ? `· S/N: ${escapeHtml(job.serialText)}` : ""}</p>
+    <p><strong>Problem:</strong> ${escapeHtml(job.problemDescription)}</p>
+    ${job.accessoriesReceived?.length ? `<p><strong>Accessories:</strong> ${escapeHtml(job.accessoriesReceived.join(", "))}</p>` : ""}
+    ${job.diagnosisNotes ? `<p><strong>Diagnosis:</strong> ${escapeHtml(job.diagnosisNotes)}</p>` : ""}
+    <table>
+      <thead><tr><th>Part / Service</th><th style="text-align:center">Qty</th><th style="text-align:right">Amount (NPR)</th></tr></thead>
+      <tbody>
+        ${partsRows}
+        <tr><td>Labour Charge</td><td style="text-align:center">1</td><td style="text-align:right">${Number(job.labourCharge || 0).toFixed(2)}</td></tr>
+        <tr><th colspan="2" style="text-align:right">Total</th><th style="text-align:right">${Number(job.totalAmount || 0).toFixed(2)}</th></tr>
+      </tbody>
+    </table>
+    <div class="sig"><div>Customer Signature</div><div>Authorized Signature</div></div>
+  </body></html>`);
+  doc.close();
+  setTimeout(() => {
+    frame.contentWindow?.focus();
+    frame.contentWindow?.print();
+    setTimeout(() => frame.remove(), 800);
+  }, 250);
+}
 
 interface RepairPart {
   _id?: string;
@@ -37,6 +87,7 @@ interface RepairJobRow {
   status: string;
   assignedTechnician?: { _id: string; name: string };
   parts: RepairPart[];
+  sale?: string;
   createdAt: string;
 }
 
@@ -82,6 +133,7 @@ export default function MusicRepairsPage() {
   const [editTech, setEditTech] = useState("");
   const [partProduct, setPartProduct] = useState("");
   const [partQty, setPartQty] = useState("1");
+  const [billMethod, setBillMethod] = useState("cash");
 
   const loadJobs = useCallback(async () => {
     setLoading(true);
@@ -197,6 +249,22 @@ export default function MusicRepairsPage() {
       loadJobs();
     } catch (err: unknown) {
       toast.error((err as { response?: { data?: { message?: string } } })?.response?.data?.message || "Failed to issue part");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleBillRepair = async () => {
+    if (!activeJob) return;
+    setSaving(true);
+    try {
+      const res = await musicAPI.billRepair(activeJob._id, { paymentMethod: billMethod });
+      const invNo = res.data.data?.sale?.invoiceNumber || "Invoice";
+      toast.success(`Billed as ${invNo} and marked delivered`);
+      setActiveJob(res.data.data?.job || null);
+      loadJobs();
+    } catch (err: unknown) {
+      toast.error((err as { response?: { data?: { message?: string } } })?.response?.data?.message || "Failed to bill repair job");
     } finally {
       setSaving(false);
     }
@@ -388,7 +456,10 @@ export default function MusicRepairsPage() {
               <label className="label">Diagnosis Notes</label>
               <textarea rows={2} className="input-field" value={editDiagnosis} onChange={(e) => setEditDiagnosis(e.target.value)} />
             </div>
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button type="button" onClick={() => printRepairJobCard(activeJob)} className="btn-secondary flex items-center gap-1.5">
+                <Printer className="w-4 h-4" /> Print Job Card
+              </button>
               <button type="button" disabled={saving} onClick={handleUpdateJob} className="btn-primary">
                 {saving ? "Saving..." : "Save Job Update"}
               </button>
@@ -433,6 +504,31 @@ export default function MusicRepairsPage() {
                 <span>Total (Parts + Labour)</span>
                 <span>{formatCurrency(activeJob.totalAmount || 0)}</span>
               </div>
+
+              {!activeJob.sale && activeJob.status !== "cancelled" && (
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-brand-100">
+                  <select className="input-field w-36" value={billMethod} onChange={(e) => setBillMethod(e.target.value)}>
+                    <option value="cash">Cash</option>
+                    <option value="esewa">eSewa</option>
+                    <option value="khalti">Khalti</option>
+                    <option value="fonepay">Fonepay</option>
+                    <option value="card">Card</option>
+                    <option value="bank">Bank</option>
+                    <option value="credit">Credit</option>
+                  </select>
+                  <button
+                    type="button"
+                    disabled={saving || (activeJob.totalAmount || 0) <= 0}
+                    onClick={handleBillRepair}
+                    className="btn-primary flex items-center gap-1.5"
+                  >
+                    <Receipt className="w-4 h-4" /> Bill &amp; Deliver
+                  </button>
+                </div>
+              )}
+              {activeJob.sale && (
+                <p className="text-xs text-emerald-700 font-medium text-right pt-2">Billed &amp; delivered</p>
+              )}
             </div>
           </div>
         )}
