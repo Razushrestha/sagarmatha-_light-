@@ -5,6 +5,9 @@ const returnItemSchema = new mongoose.Schema({
   product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
   productName: { type: String, required: true },
   quantity: { type: Number, required: true, min: 0.01 },
+  unit: { type: String },
+  unitFactor: { type: Number, default: 1 },
+  baseQuantity: { type: Number },
   unitPrice: { type: Number, required: true },
   subtotal: { type: Number, required: true },
 });

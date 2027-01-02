@@ -8,12 +8,17 @@ import DateInput from "@/components/ui/DateInput";
 import { todayISO, addDaysISO, toLocalISODate } from "@/lib/nepaliDate";
 import ProductQuickCreate from "@/components/inventory/ProductQuickCreate";
 import { useAuth } from "@/context/AuthContext";
+import { unitLabel, hasAlternateUnit } from "@/lib/unitConversion";
 
 export interface PurchaseVoucherItem {
   productId: string;
   productName: string;
   sku?: string;
   unit: string;
+  unitFactor?: number;
+  baseUnitLabel?: string;
+  altUnitLabel?: string;
+  conversionFactor?: number;
   quantity: number;
   unitPrice: number;
   discount: number;
@@ -32,6 +37,9 @@ export interface PurchaseVoucherPayload {
     product: string;
     productName: string;
     quantity: number;
+    unit?: string;
+    unitFactor?: number;
+    baseQuantity?: number;
     unitPrice: number;
     discount: number;
     subtotal: number;
@@ -62,6 +70,8 @@ interface ProductOption {
   purchasePrice: number;
   currentStock?: number;
   unit?: { name?: string; symbol?: string; shortName?: string };
+  purchaseUnit?: { name?: string; symbol?: string; shortName?: string } | string;
+  conversionFactor?: number;
 }
 
 interface SupplierOption {
@@ -228,13 +238,21 @@ export default function PurchaseVoucherForm({
         i.productId === product._id ? { ...i, quantity: safeNum(i.quantity) + 1 } : i
       ));
     } else {
+      const baseU = getProductUnit(product);
+      const hasAlt = hasAlternateUnit(product);
+      const factor = hasAlt ? Number(product.conversionFactor) : 1;
+      const altU = hasAlt ? unitLabel(product.purchaseUnit, "Pack") : undefined;
       setItems([...items, {
         productId: product._id,
         productName: product.name,
         sku: product.sku,
-        unit: getProductUnit(product),
+        unit: hasAlt && altU ? altU : baseU,
+        unitFactor: factor,
+        baseUnitLabel: baseU,
+        altUnitLabel: altU,
+        conversionFactor: factor,
         quantity: 1,
-        unitPrice: safeNum(product.purchasePrice),
+        unitPrice: Math.round(safeNum(product.purchasePrice) * factor * 100) / 100,
         discount: 0,
         description: "",
       }]);
@@ -316,10 +334,15 @@ export default function PurchaseVoucherForm({
         const lineSub = lineTotal(item);
         const lineShare = includeDiscount && subtotal > 0 ? (lineSub / subtotal) * invoiceDiscount : 0;
         const lineTaxable = lineSub - lineShare;
+        const factor = Number(item.unitFactor) > 0 ? Number(item.unitFactor) : 1;
+        const qty = safeNum(item.quantity);
         return {
           product: item.productId,
           productName: item.productName,
-          quantity: safeNum(item.quantity),
+          quantity: qty,
+          unit: item.unit,
+          unitFactor: factor,
+          baseQuantity: Math.round(qty * factor * 10000) / 10000,
           unitPrice: safeNum(item.unitPrice),
           discount: safeNum(item.discount),
           subtotal: lineSub,
@@ -539,7 +562,39 @@ export default function PurchaseVoucherForm({
                           className={cn(cellInput, "text-center")}
                         />
                       </td>
-                      <td className="px-2 py-2.5 text-center text-xs text-brand-500">{item.unit}</td>
+                      <td className="px-2 py-2.5 text-center text-xs text-brand-500">
+                        {item.altUnitLabel && (item.conversionFactor || 1) > 1 ? (
+                          <div className="flex flex-col items-center gap-0.5">
+                            <select
+                              value={(item.unitFactor || 1) > 1 ? "alt" : "base"}
+                              onChange={(e) => {
+                                const useAlt = e.target.value === "alt";
+                                const factor = item.conversionFactor || 1;
+                                const prevFactor = item.unitFactor || 1;
+                                const nextFactor = useAlt ? factor : 1;
+                                const nextUnit = useAlt ? (item.altUnitLabel || item.unit) : (item.baseUnitLabel || item.unit);
+                                const nextPrice = prevFactor !== nextFactor
+                                  ? Math.round((safeNum(item.unitPrice) / prevFactor) * nextFactor * 100) / 100
+                                  : item.unitPrice;
+                                setItems((prev) => prev.map((row, i) => i === idx
+                                  ? { ...row, unit: nextUnit, unitFactor: nextFactor, unitPrice: nextPrice }
+                                  : row));
+                              }}
+                              className="h-7 px-1 text-xs border border-brand-200 rounded bg-white text-brand-800"
+                            >
+                              <option value="alt">{item.altUnitLabel}</option>
+                              <option value="base">{item.baseUnitLabel}</option>
+                            </select>
+                            {(item.unitFactor || 1) > 1 && (
+                              <span className="text-[10px] text-brand-400">
+                                = {Math.round(safeNum(item.quantity) * (item.unitFactor || 1) * 100) / 100} {item.baseUnitLabel}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          item.unit
+                        )}
+                      </td>
                       <td className="px-2 py-2">
                         <input
                           type="number"

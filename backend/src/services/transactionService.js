@@ -24,6 +24,18 @@ function productRef(value) {
   return value;
 }
 
+function itemUnitFactor(item) {
+  const f = Number(item?.unitFactor);
+  return Number.isFinite(f) && f > 0 ? f : 1;
+}
+
+function itemBaseQty(item) {
+  const explicit = Number(item?.baseQuantity);
+  if (Number.isFinite(explicit) && explicit > 0) return explicit;
+  const qty = Number(item?.quantity) || 0;
+  return Math.round(qty * itemUnitFactor(item) * 10000) / 10000;
+}
+
 async function applyItemStock(item, { sign, session, warehouseId, type, reference, referenceId, userId }) {
   const lines = Array.isArray(item.recipeDeducted) && item.recipeDeducted.length ? item.recipeDeducted : null;
   const qty = Number(item.quantity);
@@ -51,10 +63,11 @@ async function applyItemStock(item, { sign, session, warehouseId, type, referenc
   if (!productId) {
     throw new Error(`Cannot update stock for ${item.productName || 'item'}: missing product.`);
   }
+  const baseQty = itemBaseQty(item);
   return changeStock({
     productId,
     productName: item.productName,
-    delta: sign * qty,
+    delta: sign * baseQty,
     session,
     warehouseId,
     type,
@@ -119,10 +132,13 @@ const processPurchase = async (purchase, userId, req) =>
     for (let idx = 0; idx < purchase.items.length; idx += 1) {
       const item = purchase.items[idx];
       const effectiveCost = landedCosts[idx] ?? item.unitPrice;
+      const factor = itemUnitFactor(item);
+      const baseQty = itemBaseQty(item);
+      const baseCost = Math.round((effectiveCost / factor) * 100) / 100;
       await changeStock({
         productId: item.product,
         productName: item.productName,
-        delta: item.quantity,
+        delta: baseQty,
         session,
         warehouseId,
         type: 'purchase',
@@ -130,10 +146,10 @@ const processPurchase = async (purchase, userId, req) =>
         referenceId: purchase._id,
         userId,
         extraUpdate: {
-          $set: { purchasePrice: effectiveCost },
-          $push: { priceHistory: { price: effectiveCost, type: 'purchase', date: new Date() } },
+          $set: { purchasePrice: baseCost },
+          $push: { priceHistory: { price: baseCost, type: 'purchase', date: new Date() } },
         },
-        lotCost: effectiveCost,
+        lotCost: baseCost,
         batchNo: item.batchNo || purchase.invoiceNumber,
         expiry: item.expiry,
       });
@@ -164,7 +180,7 @@ const reversePurchase = async (purchase, userId, req) =>
         await changeStock({
           productId: item.product,
           productName: item.productName,
-          delta: -item.quantity,
+          delta: -itemBaseQty(item),
           session,
           warehouseId,
           type: 'adjustment_minus',
@@ -261,6 +277,7 @@ const processSaleReturn = async (saleReturn, originalSale, userId, req, extra = 
       await applyItemStock({
         ...(item.toObject ? item.toObject() : item),
         product: productRef(item.product) || productRef(original?.product),
+        unitFactor: item.unitFactor || original?.unitFactor || 1,
         recipeDeducted: item.recipeDeducted?.length ? item.recipeDeducted : original?.recipeDeducted,
       }, {
         sign: 1,
@@ -377,10 +394,17 @@ const processPurchaseReturn = async (purchaseReturn, originalPurchase, userId, r
     const warehouseId = await resolveWarehouseId(purchaseReturn.warehouse || originalPurchase.warehouse);
 
     for (const item of purchaseReturn.items) {
+      const original = (originalPurchase?.items || []).find((row) => (
+        String(productRef(row.product)) === String(productRef(item.product))
+      ));
+      const baseQty = itemBaseQty({
+        ...(item.toObject ? item.toObject() : item),
+        unitFactor: item.unitFactor || original?.unitFactor || 1,
+      });
       await changeStock({
         productId: item.product,
         productName: item.productName,
-        delta: -item.quantity,
+        delta: -baseQty,
         session,
         warehouseId,
         type: 'purchase_return',
@@ -413,10 +437,17 @@ const reversePurchaseReturn = async (purchaseReturn, originalPurchase, userId, r
     const warehouseId = await resolveWarehouseId(purchaseReturn.warehouse || originalPurchase.warehouse);
 
     for (const item of purchaseReturn.items) {
+      const original = (originalPurchase?.items || []).find((row) => (
+        String(productRef(row.product)) === String(productRef(item.product))
+      ));
+      const baseQty = itemBaseQty({
+        ...(item.toObject ? item.toObject() : item),
+        unitFactor: item.unitFactor || original?.unitFactor || 1,
+      });
       await changeStock({
         productId: item.product,
         productName: item.productName,
-        delta: item.quantity,
+        delta: baseQty,
         session,
         warehouseId,
         type: 'adjustment_plus',

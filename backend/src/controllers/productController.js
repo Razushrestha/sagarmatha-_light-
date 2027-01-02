@@ -68,6 +68,7 @@ exports.getProducts = async (req, res) => {
       .populate('category', 'name')
       .populate('brand', 'name')
       .populate('unit', 'name shortName')
+      .populate('purchaseUnit', 'name shortName')
       .select('-priceHistory')
       .sort({ name: 1 })
       .skip(skip)
@@ -134,12 +135,14 @@ exports.createProduct = async (req, res) => {
     if (!body.sku || !String(body.sku).trim()) {
       body.sku = generateSku(body.name);
     }
-    // Ensure price fields are stored as floats
-    for (const key of ['purchasePrice', 'sellingPrice', 'wholesalePrice', 'dealerPrice', 'projectPrice', 'minSellingPrice', 'vatRate', 'commissionPercent']) {
+    // Ensure price & conversion fields are stored as floats
+    if (body.purchaseUnit === '') delete body.purchaseUnit;
+    for (const key of ['purchasePrice', 'sellingPrice', 'wholesalePrice', 'dealerPrice', 'projectPrice', 'minSellingPrice', 'alternateSellingPrice', 'conversionFactor', 'vatRate', 'commissionPercent']) {
       if (body[key] !== undefined && body[key] !== null && body[key] !== '') {
         body[key] = parseFloat(body[key]);
       }
     }
+    if (!body.conversionFactor || body.conversionFactor <= 0) body.conversionFactor = 1;
 
     const addedQuantity = Number(body.currentStock);
     const qtyToAdd = Number.isFinite(addedQuantity) ? addedQuantity : 0;
@@ -185,10 +188,14 @@ exports.updateProduct = async (req, res) => {
     }
     // Do not clear SKU from the edit form (field removed from UI)
     if (!body.sku || !String(body.sku).trim()) delete body.sku;
-    for (const key of ['purchasePrice', 'sellingPrice', 'wholesalePrice', 'dealerPrice', 'projectPrice', 'minSellingPrice', 'vatRate', 'commissionPercent']) {
+    if (body.purchaseUnit === '') body.purchaseUnit = null;
+    for (const key of ['purchasePrice', 'sellingPrice', 'wholesalePrice', 'dealerPrice', 'projectPrice', 'minSellingPrice', 'alternateSellingPrice', 'conversionFactor', 'vatRate', 'commissionPercent']) {
       if (body[key] !== undefined && body[key] !== null && body[key] !== '') {
         body[key] = parseFloat(body[key]);
       }
+    }
+    if (body.conversionFactor !== undefined && (!body.conversionFactor || body.conversionFactor <= 0)) {
+      body.conversionFactor = 1;
     }
     const oldProduct = await Product.findById(req.params.id);
     const product = await Product.findByIdAndUpdate(req.params.id, body, { new: true, runValidators: true });

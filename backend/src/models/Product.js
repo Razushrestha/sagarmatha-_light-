@@ -23,6 +23,7 @@ const productSchema = new mongoose.Schema({
   unit: { type: mongoose.Schema.Types.ObjectId, ref: 'Unit' },
   purchaseUnit: { type: mongoose.Schema.Types.ObjectId, ref: 'Unit' },
   conversionFactor: { type: Number, default: 1 },
+  alternateSellingPrice: { type: Number },
   currentStock: { type: Number, default: 0 },
   minStock: { type: Number, default: 5 },
   maxStock: { type: Number },

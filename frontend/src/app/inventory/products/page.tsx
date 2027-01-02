@@ -5,6 +5,7 @@ import DashboardLayout from "@/components/layout/DashboardLayout";
 import PageHeader from "@/components/ui/PageHeader";
 import { productAPI } from "@/lib/api";
 import { formatCurrency, cn, getImageUrl, getThumbUrl } from "@/lib/utils";
+import { formatDualStock } from "@/lib/unitConversion";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import { isAltN, useHotkey } from "@/lib/useHotkey";
 import { Plus, Search, Package, AlertTriangle, Pencil, Trash2, Upload, Download } from "lucide-react";
@@ -21,6 +22,9 @@ interface Product {
   purchasePrice: number;
   currentStock: number;
   minStock: number;
+  unit?: { name?: string; shortName?: string };
+  purchaseUnit?: { name?: string; shortName?: string };
+  conversionFactor?: number;
   brand?: { name: string };
   category?: { name: string };
   images?: string[];
@@ -402,10 +406,20 @@ export default function ProductsPage() {
                     <td className="table-cell">{formatCurrency(product.purchasePrice)}</td>
                     <td className="table-cell font-medium text-brand-700">{formatCurrency(product.sellingPrice)}</td>
                     <td className="table-cell">
-                      <span className="badge">
-                        {product.currentStock <= product.minStock && <AlertTriangle className="w-3 h-3 mr-1" strokeWidth={1.75} />}
-                        {product.currentStock}
-                      </span>
+                      {(() => {
+                        const dual = formatDualStock(product.currentStock, product.unit, product.purchaseUnit, product.conversionFactor);
+                        return (
+                          <div>
+                            <span className="badge">
+                              {product.currentStock <= product.minStock && <AlertTriangle className="w-3 h-3 mr-1" strokeWidth={1.75} />}
+                              {dual.primary}
+                            </span>
+                            {dual.secondary && (
+                              <p className="text-[11px] text-brand-500 mt-0.5">{dual.secondary}</p>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="table-cell">
                       <span className={cn("badge", !product.isActive && "opacity-60")}>

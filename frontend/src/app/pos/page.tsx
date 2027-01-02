@@ -7,6 +7,7 @@ import Modal from "@/components/ui/Modal";
 import { productAPI, saleAPI, customerAPI, miscAPI, electricianAPI, shiftAPI, cafeAPI, hotelAPI, authAPI } from "@/lib/api";
 import { formatCurrency, cn, getImageUrl, getThumbUrl } from "@/lib/utils";
 import { isWireProduct, lineCommission, productCategoryName, productCommissionPercent } from "@/lib/commission";
+import { hasAlternateUnit, unitLabel } from "@/lib/unitConversion";
 import toast from "react-hot-toast";
 import {
   Search, Plus, Minus, Trash2, ShoppingCart,
@@ -39,6 +40,9 @@ interface Product {
   category?: { _id: string; name: string } | string;
   brand?: { _id: string; name: string } | string;
   unit?: { name?: string; shortName?: string } | string;
+  purchaseUnit?: { name?: string; shortName?: string } | string;
+  conversionFactor?: number;
+  alternateSellingPrice?: number;
   commissionPercent?: number;
   trackSerial?: boolean;
   warrantyMonths?: number;
@@ -66,6 +70,8 @@ function categoryIdOf(product: Product) {
 interface CartItem {
   product: Product;
   quantity: number;
+  unit?: string;
+  unitFactor?: number;
   unitPrice: number;
   discount: number;
   commission?: number;
@@ -518,14 +524,17 @@ export default function POSPage() {
     setCart((prev) => {
       const existing = prev.find((i) => `${i.product._id}|${modifierKey(i.modifiers)}|${i.complimentary ? "c" : "p"}` === lineKey);
       if (existing) {
-        if (!recipe && existing.quantity >= product.currentStock) { toast.error("Not enough stock!"); return prev; }
+        const factor = existing.unitFactor || 1;
+        if (!recipe && (existing.quantity + 1) * factor > product.currentStock) { toast.error("Not enough stock!"); return prev; }
         return prev.map((i) => `${i.product._id}|${modifierKey(i.modifiers)}|${i.complimentary ? "c" : "p"}` === lineKey
-          ? { ...i, quantity: i.quantity + 1, unitPrice }
+          ? { ...i, quantity: i.quantity + 1 }
           : i);
       }
       return [...prev, {
         product,
         quantity: 1,
+        unit: unitLabel(product.unit, "Pcs"),
+        unitFactor: 1,
         unitPrice,
         discount: 0,
         commissionPercent: productCommissionPercent(product),
@@ -577,9 +586,32 @@ export default function POSPage() {
     setCart((prev) => prev.map((item, i) => {
       if (i !== index) return item;
       const newQty = item.quantity + delta;
-      if (!hasRecipe(item.product) && newQty > item.product.currentStock) { toast.error("Not enough stock!"); return item; }
+      const factor = item.unitFactor || 1;
+      if (!hasRecipe(item.product) && newQty * factor > item.product.currentStock) { toast.error("Not enough stock!"); return item; }
       return { ...item, quantity: Math.max(0, newQty) };
     }).filter((i) => i.quantity > 0));
+  };
+
+  const toggleCartUnit = (index: number, useAlt: boolean) => {
+    setCart((prev) => prev.map((item, i) => {
+      if (i !== index) return item;
+      const factor = Number(item.product.conversionFactor) || 1;
+      const nextFactor = useAlt && hasAlternateUnit(item.product) ? factor : 1;
+      if (!hasRecipe(item.product) && item.quantity * nextFactor > item.product.currentStock) {
+        toast.error(`Not enough stock for ${item.quantity} ${unitLabel(item.product.purchaseUnit, "Pack")} (${item.quantity * nextFactor} ${unitLabel(item.product.unit, "Pcs")} needed)`);
+        return item;
+      }
+      const basePrice = item.complimentary ? 0 : getPrice(item.product, priceLevel);
+      const nextPrice = item.complimentary
+        ? 0
+        : useAlt
+          ? (Number(item.product.alternateSellingPrice) > 0 ? Number(item.product.alternateSellingPrice) : Math.round(basePrice * nextFactor * 100) / 100)
+          : basePrice;
+      const nextUnit = useAlt
+        ? unitLabel(item.product.purchaseUnit, "Pack")
+        : unitLabel(item.product.unit, "Pcs");
+      return { ...item, unit: nextUnit, unitFactor: nextFactor, unitPrice: nextPrice };
+    }));
   };
 
   const setQuantity = (productId: string, qty: number) => {
@@ -701,9 +733,11 @@ export default function POSPage() {
           productName: item.product.name,
           sku: item.product.sku,
           quantity: item.quantity,
-          unit: typeof item.product.unit === "string"
+          unit: item.unit || (typeof item.product.unit === "string"
             ? item.product.unit
-            : (item.product.unit?.shortName || item.product.unit?.name || "Pcs"),
+            : (item.product.unit?.shortName || item.product.unit?.name || "Pcs")),
+          unitFactor: item.unitFactor || 1,
+          baseQuantity: Math.round(item.quantity * (item.unitFactor || 1) * 10000) / 10000,
           unitPrice: item.unitPrice,
           discount: item.discount,
           vatRate: applyVat ? vatRate : 0,
@@ -1382,7 +1416,34 @@ export default function POSPage() {
                         {productBrandName(item.product) && (
                           <p className="text-[11px] text-brand-500 mt-0.5">{productBrandName(item.product)}</p>
                         )}
-                        <p className="text-xs text-brand-500 mt-0.5">{formatCurrency(item.unitPrice)} each</p>
+                        <p className="text-xs text-brand-500 mt-0.5">
+                          {formatCurrency(item.unitPrice)} / {item.unit || unitLabel(item.product.unit, "Pcs")}
+                          {(item.unitFactor || 1) > 1 && ` (${Math.round(item.quantity * (item.unitFactor || 1) * 100) / 100} ${unitLabel(item.product.unit, "Pcs")})`}
+                        </p>
+                        {hasAlternateUnit(item.product) && (
+                          <div className="inline-flex items-center gap-1 mt-1.5 bg-white border border-brand-200 rounded-md p-0.5">
+                            <button
+                              type="button"
+                              onClick={() => toggleCartUnit(index, false)}
+                              className={cn(
+                                "px-2 py-0.5 text-[11px] font-medium rounded transition-colors",
+                                (item.unitFactor || 1) === 1 ? "bg-brand-900 text-white" : "text-brand-600 hover:bg-brand-50"
+                              )}
+                            >
+                              {unitLabel(item.product.unit, "Pcs")}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => toggleCartUnit(index, true)}
+                              className={cn(
+                                "px-2 py-0.5 text-[11px] font-medium rounded transition-colors",
+                                (item.unitFactor || 1) > 1 ? "bg-brand-900 text-white" : "text-brand-600 hover:bg-brand-50"
+                              )}
+                            >
+                              {unitLabel(item.product.purchaseUnit, "Pack")} ({item.product.conversionFactor})
+                            </button>
+                          </div>
+                        )}
                         {item.product.trackSerial && (
                           <input
                             type="text"

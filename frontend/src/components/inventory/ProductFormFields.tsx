@@ -25,6 +25,9 @@ export type ProductFormState = {
   minStock: string;
   currentStock: string;
   unit: string;
+  purchaseUnit?: string;
+  conversionFactor?: string;
+  alternateSellingPrice?: string;
   warehouse: string;
   vatInclusive: boolean;
   vatRate: string;
@@ -56,6 +59,9 @@ export const emptyProductForm: ProductFormState = {
   minStock: "5",
   currentStock: "0",
   unit: "",
+  purchaseUnit: "",
+  conversionFactor: "1",
+  alternateSellingPrice: "",
   warehouse: "",
   vatInclusive: true,
   vatRate: "13",
@@ -90,10 +96,13 @@ export function productPayload(form: ProductFormState, images: string[], existin
     purchasePrice: parseFloat(form.purchasePrice) || 0,
     sellingPrice: parseFloat(form.sellingPrice) || 0,
     minSellingPrice: form.minSellingPrice ? parseFloat(form.minSellingPrice) : undefined,
+    alternateSellingPrice: form.alternateSellingPrice ? parseFloat(form.alternateSellingPrice) : undefined,
     wholesalePrice: form.wholesalePrice ? parseFloat(form.wholesalePrice) : undefined,
     dealerPrice: form.dealerPrice ? parseFloat(form.dealerPrice) : undefined,
     minStock: Number(form.minStock),
     currentStock: Number(form.currentStock),
+    purchaseUnit: form.purchaseUnit || undefined,
+    conversionFactor: form.purchaseUnit ? Math.max(1, parseFloat(form.conversionFactor || "1") || 1) : 1,
     vatRate: parseFloat(form.vatRate) || 0,
     commissionPercent: parseFloat(form.commissionPercent) || 0,
     trackSerial: Boolean(form.trackSerial),
@@ -337,6 +346,55 @@ export default function ProductFormFields({
               <input type="number" className="input-field" value={form.minStock} onChange={(e) => update("minStock", e.target.value)} />
             </FormField>
           </FormGrid>
+
+          <div className="mt-4 pt-4 border-t border-brand-100">
+            <p className="text-xs font-semibold uppercase tracking-wide text-brand-500 mb-3">
+              Alternate / Pack Unit Conversion (e.g. 1 Coil = 90 Meter)
+            </p>
+            <FormGrid cols={3}>
+              <FormField label="Alternate / Pack Unit">
+                <SelectField
+                  value={form.purchaseUnit || ""}
+                  onChange={(v) => update("purchaseUnit", v)}
+                  placeholder="None (single unit)"
+                  options={units.map((u) => ({
+                    value: u._id,
+                    label: u.shortName && u.shortName !== u.name ? `${u.name} (${u.shortName})` : u.name,
+                  }))}
+                />
+              </FormField>
+              <FormField label="Units per Pack (Conversion)">
+                <input
+                  type="number"
+                  step="any"
+                  min="1"
+                  disabled={!form.purchaseUnit}
+                  className="input-field"
+                  value={form.conversionFactor || "1"}
+                  onChange={(e) => update("conversionFactor", e.target.value)}
+                  placeholder="e.g. 90"
+                />
+              </FormField>
+              <FormField label="Pack Selling Price (optional)">
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  disabled={!form.purchaseUnit}
+                  className="input-field"
+                  value={form.alternateSellingPrice || ""}
+                  onChange={(e) => update("alternateSellingPrice", e.target.value)}
+                  placeholder="Auto = Selling × Factor"
+                />
+              </FormField>
+            </FormGrid>
+            {form.purchaseUnit && Number(form.conversionFactor) > 1 && (
+              <p className="text-xs text-brand-600 mt-2">
+                1 {units.find((u) => u._id === form.purchaseUnit)?.name || "Pack"} = {form.conversionFactor}{" "}
+                {units.find((u) => u._id === form.unit)?.name || "Base Unit"} — both purchase &amp; POS will share one stock.
+              </p>
+            )}
+          </div>
         </FormSection>
 
         <Modal
